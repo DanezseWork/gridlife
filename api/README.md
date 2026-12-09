@@ -21,11 +21,12 @@ Requires Postgres (see root `docker compose up -d`).
 
 | Variable | Description |
 |----------|-------------|
-| `DATABASE_URL` | PostgreSQL connection string |
+| `DATABASE_URL` | PostgreSQL connection string (production: Supabase transaction pooler, `schema=gridlife`) |
+| `DIRECT_URL` | Direct connection used by `prisma migrate` (production: Supabase session pooler, `schema=gridlife`) |
 | `JWT_SECRET` | JWT signing secret (required) |
 | `JWT_EXPIRES_IN` | Token expiry (default `7d`) |
 | `PORT` | HTTP port (default `3000`) |
-| `CORS_ORIGIN` | Allowed frontend origin (default `http://localhost:3001`) |
+| `CORS_ORIGIN` | Allowed frontend origins, comma-separated (default `http://localhost:3001`) |
 
 ## Scripts
 

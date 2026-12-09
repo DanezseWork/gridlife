@@ -32,8 +32,8 @@ App: http://localhost:3001 (API expected at http://localhost:3000).
 | Route | Page |
 |-------|------|
 | `/login` | Sign in |
-| `/habits` | Habit tracking (default) |
-| `/tasks` | Daily tasks + calendar |
+| `/habits` | Habit tracking |
+| `/tasks` | Daily tasks + calendar (default) |
 | `/finance` | Wallets, transactions, charts |
 | `/settings` | Theme + logout |
 
