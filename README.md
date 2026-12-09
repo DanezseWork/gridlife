@@ -264,6 +264,8 @@ Everything runs on free tiers.
 
 4. Create your user (there is no sign-up endpoint). Either run the seed once (`npm run prisma:seed` with the same env vars; creates the demo user) or insert a user in the Supabase SQL editor with a bcrypt-hashed password.
 
+**Sharing a Supabase project with another app** (the free plan allows 2 active projects): keep Gridlife in its own Postgres schema by appending `schema=gridlife` to both URLs, e.g. `...:6543/postgres?pgbouncer=true&connection_limit=1&schema=gridlife` and `...:5432/postgres?schema=gridlife`. Prisma then creates its tables (and `_prisma_migrations`) in `gridlife` and never touches `public`.
+
 Free projects pause after 7 days with no database activity. Daily use keeps it awake; a paused project can be restored from the dashboard.
 
 ### 2. Vercel (API)
