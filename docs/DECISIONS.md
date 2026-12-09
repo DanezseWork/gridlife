@@ -1,0 +1,56 @@
+# Decisions
+
+The owner's decisions for Gridlife, newest first. Each one says what was decided and why, so later work does not undo it by accident. If you need to change one, ask the owner first and add a new entry rather than editing the old one.
+
+Constraint behind most of these: **free tools only** (free Apple ID, Vercel Hobby, Supabase free plan). Gridlife is a single-user personal app.
+
+---
+
+### D11. Notion stays the source of truth; Gridlife data was a one-time import (Dec 9, 2026)
+
+The owner's real data (wallets with opening balances, recurring bills as planned transactions, habits from the calendar routine, open tasks) was loaded once from their Notion workspace and Google Calendar. **There is no sync.** Notion remains the source of truth until the owner says Gridlife replaces it. Do not build a Notion integration or re-import unless asked.
+
+### D10. Tabs render from a client cache, then refresh (Dec 9, 2026)
+
+Tab switches felt slow. Fix: an in-memory GET response cache in `web/lib/api.ts`, pages seeded from it (stale-while-revalidate), and a prefetch of every tab shortly after launch. No new dependency (no React Query/SWR) to keep the change small. See [ARCHITECTURE.md](ARCHITECTURE.md#web-nextjs).
+
+### D9. Habit-task sync writes only the difference (Dec 9, 2026)
+
+`GET /tasks` used to run ~14 sequential queries. It now reads in parallel and writes only what changed (usually nothing). Keep new logic in that function set-based; avoid per-habit round trips.
+
+### D8. API runs in Tokyo (`hnd1`), next to the database (Dec 9, 2026)
+
+Vercel's default region is `iad1` (Washington D.C.), while the database is in Supabase `ap-northeast-1` (Tokyo). Each request makes several queries, so the cross-Pacific round trips dominated latency. `api/vercel.json` pins `regions: ["hnd1"]`. Hobby allows one region per function. If the database ever moves, move this too.
+
+### D7. iOS: Capacitor wrapping the existing Next.js app (Dec 9, 2026)
+
+Options weighed:
+- **PWA (Add to Home Screen)**: free and permanent, but the owner wants a real installed app.
+- **React Native / Expo rewrite**: duplicates the whole UI.
+- **Capacitor around a static export of `web`**: reuses all of the UI, adds native local notifications. **Chosen.**
+
+Trade-off accepted: with a free Apple ID, a sideloaded app expires after **7 days** and must be re-signed (Xcode on the owner's Mac, or SideStore). The owner has a Mac. Do not plan for App Store distribution, push notifications (APNs needs the paid program) or TestFlight. Use local notifications only. See [ROADMAP.md](ROADMAP.md#1-ios-app-capacitor).
+
+### D6. Two Vercel projects from one repo (Dec 9, 2026)
+
+`gridlife` (root `web`) and `gridlife-api` (root `api`). NestJS deploys with zero config as one function. Both auto-deploy `main` and build previews for PRs. Railway config was removed.
+
+### D5. Keep NestJS + Prisma; use Supabase only as Postgres (Dec 9, 2026)
+
+The app already has a working REST API with auth. Rewriting to supabase-js with Row Level Security would have been a rewrite with no gain for one user. Supabase Auth, Storage, Realtime and RLS are **not** used. Prisma connects through the Supavisor pooler (6543, `pgbouncer=true&connection_limit=1`), and migrations use the session pooler (5432) via `directUrl`.
+
+### D4. Gridlife lives in schema `gridlife` inside an existing Supabase project (Dec 9, 2026)
+
+The owner's Supabase free organization was already at its 2-project limit. Rather than pausing another app or paying, Gridlife got its own Postgres schema in an existing project. Both Prisma URLs carry `schema=gridlife`. **Never touch other schemas in that database**: they belong to another app.
+
+### D3. Migrations are applied by hand, not on deploy (Dec 9, 2026)
+
+Running `prisma migrate deploy` from a serverless build is fragile and would run on every preview. Apply migrations manually against Supabase (see [ARCHITECTURE.md](ARCHITECTURE.md#database)), then merge.
+
+### D2. Single user, no sign-up (original design)
+
+No registration endpoint. Users are inserted directly in the database with a bcrypt hash. Multi-tenant features, sharing and public sign-up are out of scope.
+
+### D1. Mobile-first UI (original design)
+
+Bottom tab bar on phones, sidebar on desktop, safe-area aware. The owner mainly uses it on an iPhone. Design every new screen for a phone first.

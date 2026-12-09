@@ -2,6 +2,17 @@
 
 Mobile-first habit tracker and personal finance app with a clean, accent-driven UI. Built as a monorepo with a NestJS REST API and a Next.js frontend.
 
+**Live:** web https://gridlife-rho.vercel.app · API https://gridlife-api.vercel.app (Supabase Postgres, Vercel Hobby).
+
+## Docs
+
+| Doc | Read it for |
+|-----|-------------|
+| [AGENTS.md](AGENTS.md) | Rules for AI coding agents working in this repo |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Production setup, data flow, behaviors that are easy to miss |
+| [docs/DECISIONS.md](docs/DECISIONS.md) | What was decided and why (hosting, schema, iOS approach, performance) |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | Done, next (iOS app), known gaps |
+
 ## Scope
 
 Gridlife is a **personal productivity dashboard** — one user, one account, habits + daily tasks + wallets in a single place. It is intentionally:
@@ -10,7 +21,7 @@ Gridlife is a **personal productivity dashboard** — one user, one account, hab
 - **Single-user** — no sign-up flow; accounts are seeded or inserted directly
 - **Self-hosted friendly** — Postgres + API + static/SSR web, deployable for free to Supabase (Postgres) + Vercel (API and web)
 
-Out of scope for now: multi-tenant accounts, public registration, native mobile apps, and shared/collaborative data.
+Out of scope: multi-tenant accounts, public registration, and shared/collaborative data. An iOS app (Capacitor wrapping this web app, installed with a free Apple ID) is the next planned step; see [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Features
 
@@ -81,7 +92,7 @@ Archived habits are hidden from the list; there is no restore UI yet.
 |-------|-------|
 | **API** | NestJS 11, Prisma 6, PostgreSQL, Passport JWT, class-validator, Swagger |
 | **Web** | Next.js 16 (App Router), React 19, Tailwind CSS 4, shadcn/ui, Zustand, Framer Motion, `@dnd-kit` |
-| **Infra** | Docker Compose (Postgres 16 + Adminer) |
+| **Infra** | Local: Docker Compose (Postgres 16 + Adminer). Production: Supabase Postgres + Vercel |
 
 ## Architecture
 
@@ -96,10 +107,10 @@ Archived habits are hidden from the list; there is no restore UI yet.
 
 | Route | Description |
 |-------|-------------|
-| `/` | Redirects to `/habits` |
+| `/` | Redirects to `/tasks` |
 | `/login` | Sign in + theme preview |
-| `/habits` | Habit tracking (default landing) |
-| `/tasks` | Daily tasks + calendar |
+| `/habits` | Habit tracking |
+| `/tasks` | Daily tasks + calendar (default landing) |
 | `/finance` | Wallets, transactions, charts, planned queue |
 | `/settings` | Theme + logout |
 

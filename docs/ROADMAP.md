@@ -1,0 +1,37 @@
+# Roadmap
+
+What is done, what is next, and known gaps. Ask the owner before starting anything not listed under "Next".
+
+## Done (Dec 2026)
+
+- Hosting on Supabase (schema `gridlife`) + two Vercel projects. Live at https://gridlife-rho.vercel.app (web) and https://gridlife-api.vercel.app (API).
+- One-time import of the owner's wallets, recurring bills, habits and open tasks from Notion and Google Calendar (see [DECISIONS.md](DECISIONS.md#d11-notion-stays-the-source-of-truth-gridlife-data-was-a-one-time-import-dec-9-2026)).
+- Faster tab loading: API in Tokyo, diff-based habit-task sync, client cache + prefetch.
+
+## Next
+
+### 1. iOS app (Capacitor)
+
+Wrap `web` with Capacitor and install it on the owner's iPhone with a free Apple ID. Rough estimate: 4 to 6 hours. Steps:
+
+1. **Static export.** Set `output: "export"` in `web/next.config.ts` and make `npm run build` produce `web/out`. All app pages are already client components, and as of Dec 2026 there are no dynamic routes, route handlers, middleware or `next/image` uses. The one blocker found: `app/page.tsx` calls server `redirect("/tasks")`, which does not work in a static export. Replace it with a client-side redirect.
+2. **Capacitor.** Add `@capacitor/core`, `@capacitor/cli`, `@capacitor/ios`, `npx cap init`, `webDir: "out"`, `npx cap add ios`. Keep the Vercel web build working: the export must still deploy to Vercel.
+3. **API access.** The app calls the production API (`NEXT_PUBLIC_API_URL=https://gridlife-api.vercel.app` at build time). Add `capacitor://localhost` to the API's `CORS_ORIGIN` env var in Vercel. Keep sending `X-Timezone-Offset`.
+4. **Auth storage.** `localStorage` works in the WKWebView. Optionally move the token to `@capacitor/preferences` so iOS does not evict it.
+5. **Local notifications** with `@capacitor/local-notifications`: habit reminders and planned-bill reminders, scheduled on the device from data the app already loads. No push notifications (needs the paid Apple program).
+6. **Safe areas and polish.** The layout is already safe-area aware. Check the status bar, keyboard and the bottom tab bar on a notched iPhone. Add an app icon and splash.
+7. **Install guide** in the README: open `web/ios/App` in Xcode, sign with a personal team, run on the device, and re-sign every 7 days (or set up SideStore for auto-refresh).
+
+### 2. Small gaps
+
+- No restore UI for archived habits.
+- The default `currency` setting exists in the API but not in the Settings UI.
+- Lint errors that predate the December changes: 1 in `api` (unused `entry`), 4 in `web` (`react-hooks/set-state-in-effect`). New code should not add more.
+
+## Open questions for the owner
+
+- Should Gridlife replace the Notion Money Log for daily spending, or stay a dashboard? Until answered, Notion stays the source of truth and nothing syncs between them.
+
+## Not planned
+
+App Store or TestFlight distribution, push notifications, public sign-up, multiple users, paid tiers of any service.
