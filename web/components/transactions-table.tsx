@@ -32,9 +32,9 @@ import {
 import { cn } from "@/lib/utils";
 
 const typeConfig = {
-  income: { icon: ArrowDownLeft, color: "#00ff88", label: "Income" },
-  expense: { icon: ArrowUpRight, color: "#ff3366", label: "Expense" },
-  transfer: { icon: ArrowRightLeft, color: "var(--color-accent)", label: "Transfer" },
+  income: { icon: ArrowDownLeft, color: "var(--color-income)", label: "Income" },
+  expense: { icon: ArrowUpRight, color: "var(--color-expense)", label: "Expense" },
+  transfer: { icon: ArrowRightLeft, color: "var(--color-inverse)", label: "Transfer" },
 } as const;
 
 type TypeFilter = "all" | Transaction["type"];
@@ -161,7 +161,7 @@ export function TransactionsTable({
           <button
             type="button"
             onClick={clearFilters}
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-md border px-3 text-sm opacity-70 transition-colors hover:border-[var(--color-accent)] hover:text-[var(--color-accent)]"
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border px-3 text-sm opacity-70 transition-colors hover:bg-[var(--color-surface-subtle)] hover:opacity-100"
             style={{ borderColor: "var(--color-border)" }}
           >
             <X className="h-4 w-4" />
@@ -184,10 +184,10 @@ export function TransactionsTable({
             type="button"
             onClick={() => setTypeFilter(value)}
             className={cn(
-              "min-h-9 rounded-md border px-3 py-1.5 text-xs transition-colors sm:text-sm",
+              "min-h-9 rounded-lg border px-3 py-1.5 text-xs transition-colors sm:text-sm",
               typeFilter === value
                 ? "chip-active"
-                : "border-[var(--color-border)] opacity-70 hover:border-[var(--color-accent)] hover:text-[var(--color-accent)]",
+                : "border-[var(--color-border)] opacity-70 hover:bg-[var(--color-surface-subtle)] hover:opacity-100",
             )}
           >
             {label}
@@ -230,7 +230,7 @@ export function TransactionsTable({
                 return (
                   <TableRow
                     key={tx.id}
-                    className="border-[var(--color-border)] hover:bg-[var(--color-accent-surface)]"
+                    className="border-[var(--color-border)] hover:bg-[var(--color-surface-subtle)]"
                   >
                     <TableCell className="pl-4 font-data text-xs tabular-nums sm:text-sm">
                       {new Date(tx.date).toLocaleDateString()}
@@ -240,7 +240,7 @@ export function TransactionsTable({
                         className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium sm:text-sm"
                         style={{
                           color: config.color,
-                          background: `color-mix(in srgb, ${config.color} 15%, transparent)`,
+                          background: `color-mix(in srgb, ${config.color} 12%, transparent)`,
                         }}
                       >
                         <Icon className="h-3.5 w-3.5 shrink-0" />

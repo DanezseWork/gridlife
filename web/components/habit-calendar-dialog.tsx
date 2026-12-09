@@ -9,6 +9,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import type { Habit } from "@/lib/api";
+import { getOnAccentColor, getReadableItemColor } from "@/lib/color-utils";
 import {
   addMonths,
   getMonthCalendarDays,
@@ -25,6 +26,7 @@ import {
 } from "@/lib/habit-progress";
 import { HabitFrequencyBadge } from "@/components/habit-frequency-badge";
 import { cn } from "@/lib/utils";
+import { useThemeStore } from "@/store/theme";
 
 const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -47,6 +49,7 @@ export function HabitCalendarDialog({
   onRestoreDate,
   onTrackToday,
 }: HabitCalendarDialogProps) {
+  const mode = useThemeStore((state) => state.mode);
   const todayKey = getTodayKey();
   const yesterdayKey = getYesterdayKey();
   const [viewMonth, setViewMonth] = useState(() => {
@@ -76,6 +79,9 @@ export function HabitCalendarDialog({
   const isOnTasksToday = todayProgress?.due ?? false;
 
   if (!habit) return null;
+
+  const displayColor = getReadableItemColor(habit.color, mode);
+  const onDisplayColor = getOnAccentColor(displayColor);
 
   function handleDayAction(dateKey: string) {
     const progress = getDayProgress(habit!, dateKey);
@@ -148,13 +154,7 @@ export function HabitCalendarDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        className="sm:max-w-md"
-        style={{
-          background: "var(--color-base)",
-          color: "var(--color-inverse)",
-        }}
-      >
+      <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex flex-wrap items-center gap-2">
             <span>{habit.name}</span>
@@ -237,20 +237,20 @@ export function HabitCalendarDialog({
                   )}
                   style={{
                     background: isSkipped
-                      ? getSkippedCellBackground(habit.color)
-                      : getCellBackground(habit.color, progress.ratio, progress.due),
-                    color: progress.completed ? "#fff" : "var(--color-inverse)",
+                      ? getSkippedCellBackground(displayColor)
+                      : getCellBackground(displayColor, progress.ratio, progress.due),
+                    color: progress.completed ? onDisplayColor : "var(--color-inverse)",
                     ...(progress.manuallyAdded &&
                     !progress.scheduled &&
                     isTracking
-                      ? { outline: getManualCellOutline(habit.color) }
+                      ? { outline: getManualCellOutline(displayColor) }
                       : {}),
                     ...(isToday && progress.due
-                      ? { boxShadow: `0 0 0 2px ${habit.color}` }
+                      ? { boxShadow: `0 0 0 2px ${displayColor}` }
                       : {}),
                     ...(isYesterday && progress.due
                       ? {
-                          boxShadow: `0 0 0 1px color-mix(in srgb, ${habit.color} 70%, transparent)`,
+                          boxShadow: `0 0 0 1px color-mix(in srgb, ${displayColor} 70%, transparent)`,
                         }
                       : {}),
                     ...(!progress.due && !isSkipped ? { opacity: 0.35 } : {}),
@@ -272,9 +272,9 @@ export function HabitCalendarDialog({
                   "flex h-12 w-12 items-center justify-center rounded-xl border-2 transition-transform active:scale-95 disabled:opacity-35",
                 )}
                 style={{
-                  background: todayProgress.completed ? habit.color : "transparent",
-                  borderColor: habit.color,
-                  color: todayProgress.completed ? "#fff" : habit.color,
+                  background: todayProgress.completed ? displayColor : "transparent",
+                  borderColor: displayColor,
+                  color: todayProgress.completed ? onDisplayColor : displayColor,
                 }}
               >
                 {todayProgress.completed ? (
@@ -296,10 +296,7 @@ export function HabitCalendarDialog({
                 title="Remove from today's tasks"
                 onClick={() => onSkipDate(habit.id, todayKey)}
                 className="flex h-12 w-12 items-center justify-center rounded-xl border opacity-70 transition-transform hover:opacity-100 active:scale-95"
-                style={{
-                  borderColor:
-                    "color-mix(in srgb, var(--color-inverse) 20%, transparent)",
-                }}
+                style={{ borderColor: "var(--color-border)" }}
               >
                 <EyeOff className="h-5 w-5" />
               </button>
@@ -312,9 +309,9 @@ export function HabitCalendarDialog({
                 onClick={() => onTrackToday(habit.id)}
                 className="flex h-12 items-center gap-2 rounded-xl px-4 text-sm font-medium transition-transform active:scale-95"
                 style={{
-                  background: `color-mix(in srgb, ${habit.color} 16%, var(--color-base))`,
-                  border: `1px solid color-mix(in srgb, ${habit.color} 40%, transparent)`,
-                  color: habit.color,
+                  background: `color-mix(in srgb, ${displayColor} 14%, transparent)`,
+                  border: `1px solid color-mix(in srgb, ${displayColor} 38%, transparent)`,
+                  color: displayColor,
                 }}
               >
                 <Plus className="h-4 w-4" strokeWidth={2.5} />

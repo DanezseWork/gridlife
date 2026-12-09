@@ -1,6 +1,6 @@
 # Gridlife
 
-Mobile-first habit tracker and personal finance app with a clean, accent-driven UI. Built as a monorepo with a NestJS REST API and a Next.js frontend.
+Mobile-first habit tracker and personal finance app with a clean, minimal UI. Built as a monorepo with a NestJS REST API and a Next.js frontend.
 
 **Live:** web https://gridlife-rho.vercel.app · API https://gridlife-api.vercel.app (Supabase Postgres, Vercel Hobby).
 
@@ -74,8 +74,8 @@ Archived habits are hidden from the list; there is no restore UI yet.
 
 ### Settings & theming
 
-- Customizable base and accent colors (presets + custom hex)
-- Theme preview on the login page; persisted locally and synced to the API on change
+- Dark and light mode (with contrast-safe per-habit and per-wallet colors)
+- Theme toggle on the login page; persisted locally and synced to the API on change
 - Logout
 
 > **Note:** The API stores a default `currency` on `UserSettings`, but the Settings UI does not expose it yet. Finance views pick a display currency per session from your wallet currencies.
@@ -242,12 +242,12 @@ Re-running `npm run prisma:seed` deletes and recreates the demo user with sample
 
 ## Design
 
-Gridlife uses a minimal, mobile-first interface with a customizable accent theme:
+Gridlife uses a minimal, mobile-first interface with dark and light modes:
 
 - **Typography:** Space Grotesk (headings), JetBrains Mono (data/numbers)
-- **Core surfaces:** soft borders, accent glow on focus, responsive touch targets
-- **Accent panels:** holo-card hover grid and HUD corner brackets on login and finance wallet cards; habits and tasks stay cleaner and card-based
-- **Theming:** CSS variables via Zustand; white or black base plus accent presets (cyan, magenta, green, etc.)
+- **Core surfaces:** clean rounded cards, subtle borders, responsive touch targets
+- **Item colors:** per-habit and per-wallet colors for contribution grids and icon badges, adjusted automatically for light-mode contrast
+- **Theming:** CSS variables via Zustand (`dark` and `light` modes)
 - **Components:** shadcn/ui (base-nova)
 
 ## Deploy

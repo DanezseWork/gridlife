@@ -241,8 +241,7 @@ export default function TasksPage() {
 
           <div className="min-w-0 flex-1 text-center">
             <h1 className="text-xl font-bold tracking-tight sm:text-2xl">
-              <span style={{ color: "var(--color-inverse)" }}>T</span>
-              <span style={{ color: "var(--color-accent)" }}>asks</span>
+              Tasks
             </h1>
             <p className="mt-0.5 text-xs opacity-50 sm:text-sm">
               {formatSelectedDateLabel(selectedDate)}
@@ -273,15 +272,7 @@ export default function TasksPage() {
               <ScanlineSkeleton className="h-20 rounded-2xl" />
             </>
           ) : tasks.length === 0 ? (
-            <div
-              className="rounded-2xl p-8 text-center"
-              style={{
-                background:
-                  "color-mix(in srgb, var(--color-inverse) 8%, var(--color-base))",
-                border:
-                  "1px solid color-mix(in srgb, var(--color-inverse) 10%, transparent)",
-              }}
-            >
+            <div className="app-card rounded-2xl p-8 text-center">
               <p className="text-sm opacity-60 sm:text-base">
                 {selectedDate === todayKey
                   ? "Nothing on the list today. Habits due today appear here automatically, or tap + to add a task."

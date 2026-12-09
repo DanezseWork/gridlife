@@ -30,9 +30,9 @@ import {
 import { cn } from "@/lib/utils";
 
 const typeConfig = {
-  income: { icon: ArrowDownLeft, color: "#00ff88", label: "Income" },
-  expense: { icon: ArrowUpRight, color: "#ff3366", label: "Expense" },
-  transfer: { icon: ArrowRightLeft, color: "var(--color-accent)", label: "Transfer" },
+  income: { icon: ArrowDownLeft, color: "var(--color-income)", label: "Income" },
+  expense: { icon: ArrowUpRight, color: "var(--color-expense)", label: "Expense" },
+  transfer: { icon: ArrowRightLeft, color: "var(--color-inverse)", label: "Transfer" },
 } as const;
 
 function queueCurrency(item: PlannedQueueItem): CurrencyCode {
@@ -115,10 +115,10 @@ export function PlannedQueueTable({
               type="button"
               onClick={() => setKindFilter(value)}
               className={cn(
-                "min-h-9 rounded-md border px-3 py-1.5 text-xs transition-colors sm:text-sm",
+                "min-h-9 rounded-lg border px-3 py-1.5 text-xs transition-colors sm:text-sm",
                 kindFilter === value
                   ? "chip-active"
-                  : "border-[var(--color-border)] opacity-70 hover:border-[var(--color-accent)] hover:text-[var(--color-accent)]",
+                  : "border-[var(--color-border)] opacity-70 hover:bg-[var(--color-surface-subtle)] hover:opacity-100",
               )}
             >
               {label}
@@ -166,7 +166,7 @@ export function PlannedQueueTable({
                 return (
                   <TableRow
                     key={item.plannedTransactionId}
-                    className="border-[var(--color-border)] hover:bg-[var(--color-accent-surface)]"
+                    className="border-[var(--color-border)] hover:bg-[var(--color-surface-subtle)]"
                   >
                     <TableCell className="pl-4 font-data text-xs tabular-nums sm:text-sm">
                       <div className="text-[11px] uppercase tracking-wide opacity-45 sm:text-xs">
@@ -184,7 +184,7 @@ export function PlannedQueueTable({
                         className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium sm:text-sm"
                         style={{
                           color: config.color,
-                          background: `color-mix(in srgb, ${config.color} 15%, transparent)`,
+                          background: `color-mix(in srgb, ${config.color} 12%, transparent)`,
                         }}
                       >
                         <Icon className="h-3.5 w-3.5 shrink-0" />
@@ -230,7 +230,7 @@ export function PlannedQueueTable({
                       <button
                         type="button"
                         onClick={() => onDeactivate(item.plannedTransactionId)}
-                        className="text-xs text-[#ff3366] opacity-80 transition-opacity hover:opacity-100 sm:text-sm"
+                        className="text-xs text-[var(--color-expense)] opacity-80 transition-opacity hover:opacity-100 sm:text-sm"
                       >
                         Cancel plan
                       </button>

@@ -1,5 +1,6 @@
 "use client";
 
+import { getOnAccentColor } from "@/lib/color-utils";
 import { cn } from "@/lib/utils";
 
 interface ToggleSwitchProps {
@@ -22,6 +23,12 @@ export function ToggleSwitch({
   className,
   color,
 }: ToggleSwitchProps) {
+  const thumbColor = !checked
+    ? "#ffffff"
+    : color
+      ? getOnAccentColor(color)
+      : "var(--color-on-accent)";
+
   return (
     <label
       htmlFor={id}
@@ -44,7 +51,8 @@ export function ToggleSwitch({
         onClick={() => onCheckedChange(!checked)}
         className={cn(
           "relative h-7 w-12 shrink-0 rounded-full transition-colors",
-          !checked && "bg-[var(--color-border)]",
+          !checked &&
+            "bg-[color-mix(in_srgb,var(--color-inverse)_18%,transparent)]",
           !color && checked && "bg-[var(--color-accent)]",
         )}
         style={color && checked ? { background: color } : undefined}
@@ -52,9 +60,10 @@ export function ToggleSwitch({
         <span
           aria-hidden
           className={cn(
-            "absolute top-0.5 left-0.5 h-6 w-6 rounded-full bg-white shadow-sm transition-transform",
+            "absolute top-0.5 left-0.5 h-6 w-6 rounded-full shadow-sm transition-transform",
             checked && "translate-x-5",
           )}
+          style={{ background: thumbColor }}
         />
       </button>
     </label>

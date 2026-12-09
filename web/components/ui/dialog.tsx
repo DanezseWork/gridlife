@@ -32,8 +32,8 @@ function DialogOverlay({
       data-slot="dialog-overlay"
       className={cn(
         "fixed inset-0 z-50",
-        "bg-[color-mix(in_srgb,var(--color-inverse)_28%,transparent)]",
-        "backdrop-blur-md backdrop-saturate-150",
+        "bg-black/40 dark:bg-black/65",
+        "backdrop-blur-xs",
         "transition-opacity duration-200",
         "data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
         className
@@ -57,10 +57,9 @@ function DialogContent({
       <DialogPrimitive.Popup
         data-slot="dialog-content"
         className={cn(
-          "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl p-4 text-sm duration-200 outline-none sm:max-w-sm",
-          "bg-[var(--color-base)] text-[var(--color-inverse)]",
-          "ring-1 ring-[color-mix(in_srgb,var(--color-border)_80%,var(--color-accent)_20%)]",
-          "shadow-[0_24px_80px_color-mix(in_srgb,var(--color-inverse)_35%,transparent),0_0_0_1px_color-mix(in_srgb,var(--color-accent)_12%,transparent)]",
+          "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-2xl p-5 text-sm duration-200 outline-none sm:max-w-sm",
+          "bg-[var(--color-popover)] text-[var(--color-inverse)]",
+          "border border-[var(--color-border)] shadow-2xl",
           "data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           className
         )}

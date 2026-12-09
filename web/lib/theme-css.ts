@@ -1,40 +1,51 @@
-import {
-  getAccentGlow,
-  getAccentSurface,
-  getOnAccentColor,
-} from "@/lib/color-utils";
+export type ThemeMode = "dark" | "light";
 
-export function getBaseInverseColor(baseColor: string): string {
-  return baseColor === "#ffffff" ? "#000000" : "#ffffff";
+export function modeFromBaseColor(baseColor?: string | null): ThemeMode {
+  if (!baseColor) return "dark";
+  const normalized = baseColor.trim().toLowerCase();
+  if (
+    normalized === "#ffffff" ||
+    normalized === "#fff" ||
+    normalized === "#f4f4f6" ||
+    normalized === "#f5f5f7" ||
+    normalized === "#fafafa"
+  ) {
+    return "light";
+  }
+  return "dark";
 }
 
-export function applyThemeCssVars(
-  root: HTMLElement,
-  baseColor: string,
-  accentColor: string,
-) {
-  const inverse = getBaseInverseColor(baseColor);
+export function settingsColorsForMode(mode: ThemeMode): {
+  baseColor: string;
+  accentColor: string;
+} {
+  return mode === "light"
+    ? { baseColor: "#ffffff", accentColor: "#000000" }
+    : { baseColor: "#000000", accentColor: "#ffffff" };
+}
 
-  root.style.setProperty("--color-base", baseColor);
-  root.style.setProperty("--color-inverse", inverse);
-  root.style.setProperty("--color-accent", accentColor);
-  root.style.setProperty("--color-on-accent", getOnAccentColor(accentColor));
-  root.style.setProperty("--color-accent-glow", getAccentGlow(accentColor));
-  root.style.setProperty(
-    "--color-accent-surface",
-    getAccentSurface(accentColor),
-  );
-  root.style.setProperty(
-    "--color-surface",
-    `color-mix(in srgb, ${baseColor} 5%, transparent)`,
-  );
-  root.style.setProperty(
-    "--color-border",
-    `color-mix(in srgb, ${inverse} 15%, transparent)`,
-  );
+const LEGACY_INLINE_VARS = [
+  "--color-base",
+  "--color-inverse",
+  "--color-accent",
+  "--color-on-accent",
+  "--color-accent-glow",
+  "--color-accent-surface",
+  "--color-surface",
+  "--color-border",
+  "color-scheme",
+] as const;
 
-  const normalizedBase = baseColor.trim().toLowerCase();
-  const isLightBase =
-    normalizedBase === "#ffffff" || normalizedBase === "#fff";
-  root.style.setProperty("color-scheme", isLightBase ? "light" : "dark");
+export function applyThemeMode(root: HTMLElement, mode: ThemeMode) {
+  for (const prop of LEGACY_INLINE_VARS) {
+    root.style.removeProperty(prop);
+  }
+
+  root.dataset.theme = mode;
+  root.classList.toggle("dark", mode === "dark");
+
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme) {
+    metaTheme.setAttribute("content", mode === "light" ? "#f4f4f6" : "#000000");
+  }
 }

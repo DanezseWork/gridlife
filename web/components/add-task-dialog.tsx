@@ -12,8 +12,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ScanlineSkeleton } from "@/components/scanline-skeleton";
 import { api, type AvailableHabit } from "@/lib/api";
+import { getReadableItemColor } from "@/lib/color-utils";
 import { getHabitIconComponent } from "@/lib/habit-icons";
 import { cn } from "@/lib/utils";
+import { useThemeStore } from "@/store/theme";
 
 export interface NewTaskForm {
   title: string;
@@ -37,6 +39,7 @@ export function AddTaskDialog({
   onCreateTask,
   onCreateHabit,
 }: AddTaskDialogProps) {
+  const mode_theme = useThemeStore((state) => state.mode);
   const [mode, setMode] = useState<AddMode>("task");
   const [title, setTitle] = useState("");
   const [details, setDetails] = useState("");
@@ -102,13 +105,7 @@ export function AddTaskDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        className="sm:max-w-md"
-        style={{
-          background: "var(--color-base)",
-          color: "var(--color-inverse)",
-        }}
-      >
+      <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Add to day</DialogTitle>
         </DialogHeader>
@@ -116,10 +113,8 @@ export function AddTaskDialog({
         <div
           className="grid grid-cols-2 gap-1 rounded-xl p-1"
           style={{
-            background:
-              "color-mix(in srgb, var(--color-inverse) 8%, var(--color-base))",
-            border:
-              "1px solid color-mix(in srgb, var(--color-inverse) 10%, transparent)",
+            background: "var(--color-surface-subtle)",
+            border: "1px solid var(--color-border)",
           }}
         >
           {(["task", "habit"] as const).map((option) => (
@@ -184,10 +179,8 @@ export function AddTaskDialog({
               <div
                 className="rounded-xl px-4 py-6 text-center text-sm opacity-60"
                 style={{
-                  background:
-                    "color-mix(in srgb, var(--color-inverse) 6%, var(--color-base))",
-                  border:
-                    "1px solid color-mix(in srgb, var(--color-inverse) 10%, transparent)",
+                  background: "var(--color-surface-subtle)",
+                  border: "1px solid var(--color-border)",
                 }}
               >
                 No habits available to add. Turn on tracking for a habit on the
@@ -198,6 +191,10 @@ export function AddTaskDialog({
                 {habits.map((habit) => {
                   const Icon = getHabitIconComponent(habit.icon);
                   const selected = selectedHabitId === habit.id;
+                  const habitColor = getReadableItemColor(
+                    habit.color,
+                    mode_theme,
+                  );
 
                   return (
                     <li key={habit.id}>
@@ -209,18 +206,18 @@ export function AddTaskDialog({
                         )}
                         style={{
                           background: selected
-                            ? `color-mix(in srgb, ${habit.color} 16%, var(--color-base))`
-                            : "color-mix(in srgb, var(--color-inverse) 6%, var(--color-base))",
+                            ? `color-mix(in srgb, ${habitColor} 14%, var(--color-popover))`
+                            : "var(--color-surface-subtle)",
                           border: selected
-                            ? `1px solid color-mix(in srgb, ${habit.color} 45%, transparent)`
-                            : "1px solid color-mix(in srgb, var(--color-inverse) 10%, transparent)",
+                            ? `1px solid color-mix(in srgb, ${habitColor} 45%, transparent)`
+                            : "1px solid var(--color-border)",
                         }}
                       >
                         <span
                           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
                           style={{
-                            background: `color-mix(in srgb, ${habit.color} 18%, var(--color-base))`,
-                            color: habit.color,
+                            background: `color-mix(in srgb, ${habitColor} 16%, transparent)`,
+                            color: habitColor,
                           }}
                         >
                           <Icon className="h-4 w-4" strokeWidth={2.5} />
@@ -238,7 +235,7 @@ export function AddTaskDialog({
                         {selected && (
                           <Check
                             className="h-4 w-4 shrink-0"
-                            style={{ color: habit.color }}
+                            style={{ color: habitColor }}
                             strokeWidth={2.5}
                           />
                         )}

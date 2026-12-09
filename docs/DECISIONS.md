@@ -6,6 +6,10 @@ Constraint behind most of these: **free tools only** (free Apple ID, Vercel Hobb
 
 ---
 
+### D12. Dark and light mode only; clean minimal UI across all tabs (Dec 9, 2026)
+
+Global accent color presets/custom hex theming and cyberpunk card effects (holo-grid hover, HUD corner brackets, neon glows, glitch logo, scanlines, split-colored headers) made the app too visually noisy and broke contrast in light mode. The app now offers only **Dark** and **Light** mode (`UserSettings.baseColor` `#000000` / `#ffffff` for backwards-compatible persistence, no DB migration needed). Individual habit and wallet colors are kept for contribution grids and icon badges, automatically darkened when needed in light mode so text and icons stay legible on white cards.
+
 ### D11. Notion stays the source of truth; Gridlife data was a one-time import (Dec 9, 2026)
 
 The owner's real data (wallets with opening balances, recurring bills as planned transactions, habits from the calendar routine, open tasks) was loaded once from their Notion workspace and Google Calendar. **There is no sync.** Notion remains the source of truth until the owner says Gridlife replaces it. Do not build a Notion integration or re-import unless asked.

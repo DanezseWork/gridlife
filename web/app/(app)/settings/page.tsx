@@ -4,23 +4,27 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import { LogOut } from "lucide-react";
-import { GlowButton } from "@/components/glow-button";
 import { HoloCard } from "@/components/holo-card";
 import { PageContainer } from "@/components/page-container";
 import { ThemePicker } from "@/components/theme-picker";
+import { Button } from "@/components/ui/button";
 import { api, clearResponseCache } from "@/lib/api";
 import { clearToken } from "@/lib/auth";
-import { useThemeStore } from "@/store/theme";
+import {
+  settingsColorsForMode,
+  useThemeStore,
+  type ThemeMode,
+} from "@/store/theme";
 
 export default function SettingsPage() {
   const router = useRouter();
-  const { applyTheme } = useThemeStore();
+  const applyFromBaseColor = useThemeStore((state) => state.applyFromBaseColor);
   const [saving, setSaving] = useState(false);
 
-  async function handleThemeChange(baseColor: string, accentColor: string) {
+  async function handleThemeChange(mode: ThemeMode) {
     setSaving(true);
     try {
-      await api.updateSettings({ baseColor, accentColor });
+      await api.updateSettings(settingsColorsForMode(mode));
     } finally {
       setSaving(false);
     }
@@ -33,12 +37,15 @@ export default function SettingsPage() {
   }
 
   useEffect(() => {
-    api.getMe().then((me) => {
-      if (me.settings) {
-        applyTheme(me.settings.baseColor, me.settings.accentColor);
-      }
-    });
-  }, [applyTheme]);
+    api
+      .getMe()
+      .then((me) => {
+        if (me.settings) {
+          applyFromBaseColor(me.settings.baseColor);
+        }
+      })
+      .catch(() => undefined);
+  }, [applyFromBaseColor]);
 
   return (
     <PageContainer>
@@ -46,11 +53,8 @@ export default function SettingsPage() {
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
       >
-        <header className="mb-6 sm:mb-8">
-          <h1
-            className="text-2xl font-bold tracking-wide sm:text-3xl"
-            style={{ color: "var(--color-accent)" }}
-          >
+        <header className="mb-6 flex items-center justify-center sm:mb-8">
+          <h1 className="text-xl font-bold tracking-tight sm:text-2xl">
             Settings
           </h1>
         </header>
@@ -59,14 +63,15 @@ export default function SettingsPage() {
           <ThemePicker onChange={handleThemeChange} />
 
           <HoloCard>
-            <GlowButton
+            <Button
+              type="button"
               onClick={handleLogout}
-              className="w-full min-h-11 gap-2 sm:min-h-12"
               variant="outline"
+              className="w-full min-h-11 gap-2 sm:min-h-12"
             >
               <LogOut className="h-4 w-4" />
               Log out
-            </GlowButton>
+            </Button>
           </HoloCard>
 
           {saving && (

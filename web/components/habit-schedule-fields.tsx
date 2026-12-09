@@ -86,7 +86,7 @@ export function HabitScheduleFields({
                 "min-h-10 rounded-md border px-3 py-2 text-xs capitalize transition-colors sm:text-sm",
                 frequency === value
                   ? "chip-active"
-                  : "border-[var(--color-border)] opacity-70 hover:border-[var(--color-accent)] hover:text-[var(--color-accent)]",
+                  : "border-[var(--color-border)] opacity-70 hover:bg-[var(--color-surface-subtle)] hover:opacity-100",
               )}
             >
               {value}
@@ -108,7 +108,7 @@ export function HabitScheduleFields({
                   "min-h-10 min-w-12 rounded-md border px-2 py-2 text-xs transition-colors sm:text-sm",
                   weeklyDays.includes(value)
                     ? "chip-active"
-                    : "border-[var(--color-border)] opacity-70 hover:border-[var(--color-accent)] hover:text-[var(--color-accent)]",
+                    : "border-[var(--color-border)] opacity-70 hover:bg-[var(--color-surface-subtle)] hover:opacity-100",
                 )}
               >
                 {label}
@@ -131,7 +131,7 @@ export function HabitScheduleFields({
                   "min-h-9 rounded-md border text-xs transition-colors sm:text-sm",
                   monthlyDays.includes(day)
                     ? "chip-active"
-                    : "border-[var(--color-border)] opacity-70 hover:border-[var(--color-accent)] hover:text-[var(--color-accent)]",
+                    : "border-[var(--color-border)] opacity-70 hover:bg-[var(--color-surface-subtle)] hover:opacity-100",
                 )}
               >
                 {day}

@@ -15,8 +15,9 @@ import { HabitScheduleFields } from "@/components/habit-schedule-fields";
 import { CollapsibleIconPicker } from "@/components/collapsible-icon-picker";
 import { ToggleSwitch } from "@/components/toggle-switch";
 import { HABIT_COLORS } from "@/lib/habit-colors";
-import { getOnAccentColor } from "@/lib/color-utils";
+import { getOnAccentColor, getReadableItemColor } from "@/lib/color-utils";
 import type { Habit, HabitFrequency } from "@/lib/api";
+import { useThemeStore } from "@/store/theme";
 import {
   DEFAULT_HABIT_ICON,
   getHabitIconComponent,
@@ -110,6 +111,7 @@ export function AddHabitDialog({
   habit,
   defaultColor,
 }: AddHabitDialogProps) {
+  const mode = useThemeStore((state) => state.mode);
   const isEditing = habit != null;
   const [form, setForm] = useState<NewHabitForm>(defaultForm(defaultColor));
   const [submitting, setSubmitting] = useState(false);
@@ -203,16 +205,11 @@ export function AddHabitDialog({
     manuallyAddedDates: [],
   };
 
+  const displayColor = getReadableItemColor(form.color, mode);
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        className="max-h-[90vh] overflow-y-auto sm:max-w-md"
-        style={{
-          background: "var(--color-base)",
-          color: "var(--color-inverse)",
-          borderColor: "var(--color-border)",
-        }}
-      >
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{isEditing ? "Edit habit" : "New habit"}</DialogTitle>
         </DialogHeader>
@@ -221,19 +218,17 @@ export function AddHabitDialog({
           <div
             className="flex items-center gap-3 rounded-xl p-3"
             style={{
-              background:
-                "color-mix(in srgb, var(--color-inverse) 8%, var(--color-base))",
-              border:
-                "1px solid color-mix(in srgb, var(--color-inverse) 10%, transparent)",
+              background: "var(--color-surface-subtle)",
+              border: "1px solid var(--color-border)",
             }}
           >
             <div
               className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl"
               style={{
-                background: `color-mix(in srgb, ${form.color} 18%, var(--color-base))`,
+                background: `color-mix(in srgb, ${displayColor} 16%, transparent)`,
               }}
             >
-              <PreviewIcon className="h-5 w-5" style={{ color: form.color }} />
+              <PreviewIcon className="h-5 w-5" style={{ color: displayColor }} />
             </div>
             <div className="min-w-0">
               <p className="truncate font-medium">
@@ -295,13 +290,14 @@ export function AddHabitDialog({
                   aria-label={`Select color ${color}`}
                   onClick={() => setForm((f) => ({ ...f, color }))}
                   className={cn(
-                    "h-9 w-9 rounded-full transition-transform active:scale-95",
-                    form.color === color && "ring-2 ring-offset-2 ring-offset-[var(--color-base)]",
+                    "h-9 w-9 rounded-full border border-black/10 transition-transform active:scale-95",
+                    form.color === color &&
+                      "ring-2 ring-offset-2 ring-offset-[var(--color-popover)]",
                   )}
                   style={{
                     background: color,
                     ...(form.color === color
-                      ? { boxShadow: `0 0 0 2px ${color}` }
+                      ? { boxShadow: `0 0 0 2px ${getReadableItemColor(color, mode)}` }
                       : {}),
                   }}
                 />
@@ -314,7 +310,7 @@ export function AddHabitDialog({
             selectedIcon={form.icon}
             onSelect={(icon) => setForm((f) => ({ ...f, icon: icon as HabitIconId }))}
             getIconComponent={getHabitIconComponent}
-            accentColor={form.color}
+            accentColor={displayColor}
             columns={7}
             resetKey={open ? habit?.id ?? "new" : undefined}
           />
@@ -334,10 +330,8 @@ export function AddHabitDialog({
                 }
                 className="flex h-10 w-10 items-center justify-center rounded-xl disabled:opacity-30"
                 style={{
-                  background:
-                    "color-mix(in srgb, var(--color-inverse) 8%, var(--color-base))",
-                  border:
-                    "1px solid color-mix(in srgb, var(--color-inverse) 10%, transparent)",
+                  background: "var(--color-surface-subtle)",
+                  border: "1px solid var(--color-border)",
                 }}
               >
                 <Minus className="h-4 w-4" />
@@ -357,10 +351,8 @@ export function AddHabitDialog({
                 }
                 className="flex h-10 w-10 items-center justify-center rounded-xl disabled:opacity-30"
                 style={{
-                  background:
-                    "color-mix(in srgb, var(--color-inverse) 8%, var(--color-base))",
-                  border:
-                    "1px solid color-mix(in srgb, var(--color-inverse) 10%, transparent)",
+                  background: "var(--color-surface-subtle)",
+                  border: "1px solid var(--color-border)",
                 }}
               >
                 <Plus className="h-4 w-4" />
@@ -376,10 +368,8 @@ export function AddHabitDialog({
           <div
             className="flex items-center justify-between rounded-xl px-3 py-3"
             style={{
-              background:
-                "color-mix(in srgb, var(--color-inverse) 8%, var(--color-base))",
-              border:
-                "1px solid color-mix(in srgb, var(--color-inverse) 10%, transparent)",
+              background: "var(--color-surface-subtle)",
+              border: "1px solid var(--color-border)",
             }}
           >
             <div>
@@ -405,8 +395,8 @@ export function AddHabitDialog({
             onClick={() => void handleSubmit()}
             className="min-h-11 w-full rounded-lg text-sm font-medium transition-opacity disabled:opacity-40 sm:min-h-12"
             style={{
-              background: form.color,
-              color: getOnAccentColor(form.color),
+              background: displayColor,
+              color: getOnAccentColor(displayColor),
             }}
           >
             {submitting
@@ -432,10 +422,8 @@ export function AddHabitDialog({
                       onClick={() => setConfirmDelete(false)}
                       className="min-h-11 flex-1 rounded-lg text-sm font-medium opacity-70 transition-opacity hover:opacity-100 disabled:opacity-40 sm:min-h-12"
                       style={{
-                        background:
-                          "color-mix(in srgb, var(--color-inverse) 8%, var(--color-base))",
-                        border:
-                          "1px solid color-mix(in srgb, var(--color-inverse) 10%, transparent)",
+                        background: "var(--color-surface-subtle)",
+                        border: "1px solid var(--color-border)",
                       }}
                     >
                       Cancel
@@ -445,7 +433,7 @@ export function AddHabitDialog({
                       disabled={deleting}
                       onClick={() => void handleDelete()}
                       className="min-h-11 flex-1 rounded-lg text-sm font-medium text-white transition-opacity disabled:opacity-40 sm:min-h-12"
-                      style={{ background: "#ef4444" }}
+                      style={{ background: "var(--color-expense)" }}
                     >
                       {deleting ? "Deleting…" : "Delete habit"}
                     </button>
@@ -456,7 +444,8 @@ export function AddHabitDialog({
                   type="button"
                   disabled={submitting}
                   onClick={() => setConfirmDelete(true)}
-                  className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg text-sm font-medium text-red-400 transition-opacity hover:opacity-80 disabled:opacity-40 sm:min-h-12"
+                  className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg text-sm font-medium transition-opacity hover:opacity-80 disabled:opacity-40 sm:min-h-12"
+                  style={{ color: "var(--color-expense)" }}
                 >
                   <Trash2 className="h-4 w-4" />
                   Delete habit

@@ -9,10 +9,7 @@ export function GlowButton({ children, className, variant, ...props }: GlowButto
   return (
     <Button
       variant={variant ?? "outline"}
-      className={cn(
-        "glow-focus min-h-11 border-[var(--color-accent)] bg-transparent text-[var(--color-accent)] hover:bg-[var(--color-accent-surface)]",
-        className,
-      )}
+      className={cn("glow-focus min-h-11", className)}
       {...props}
     >
       {children}

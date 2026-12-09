@@ -135,10 +135,10 @@ export function NetworkTotals({ wallets }: NetworkTotalsProps) {
                 type="button"
                 onClick={() => setView(value)}
                 className={cn(
-                  "min-h-9 rounded-md border px-3 py-1.5 text-xs transition-colors sm:text-sm",
+                  "min-h-9 rounded-lg border px-3 py-1.5 text-xs transition-colors sm:text-sm",
                   view === value
                     ? "chip-active"
-                    : "border-[var(--color-border)] opacity-70 hover:border-[var(--color-accent)] hover:text-[var(--color-accent)]",
+                    : "border-[var(--color-border)] opacity-70 hover:bg-[var(--color-surface-subtle)] hover:opacity-100",
                 )}
               >
                 {label}
@@ -157,10 +157,7 @@ export function NetworkTotals({ wallets }: NetworkTotalsProps) {
                 className="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0 sm:py-3.5"
               >
                 <span className="text-sm opacity-60 sm:text-base">{currency}</span>
-                <span
-                  className="font-data text-lg font-bold tabular-nums sm:text-xl"
-                  style={{ color: "var(--color-accent)" }}
-                >
+                <span className="font-data text-lg font-bold tabular-nums sm:text-xl">
                   {formatMoney(total, currency)}
                 </span>
               </div>
@@ -183,14 +180,11 @@ export function NetworkTotals({ wallets }: NetworkTotalsProps) {
                 {ratesLoading ? (
                   <p className="text-sm opacity-60">Loading rates…</p>
                 ) : combinedTotal != null ? (
-                  <p
-                    className="font-data text-2xl font-bold tabular-nums sm:text-3xl"
-                    style={{ color: "var(--color-accent)" }}
-                  >
+                  <p className="font-data text-2xl font-bold tabular-nums sm:text-3xl">
                     {formatMoney(combinedTotal, targetCurrency)}
                   </p>
                 ) : (
-                  <p className="text-sm text-[#ff3366]">
+                  <p className="text-sm text-[var(--color-expense)]">
                     {ratesError ?? "Could not calculate combined total"}
                   </p>
                 )}
@@ -204,7 +198,9 @@ export function NetworkTotals({ wallets }: NetworkTotalsProps) {
             )}
 
             {ratesError && (
-              <p className="text-xs text-[#ff3366] sm:text-sm">{ratesError}</p>
+              <p className="text-xs text-[var(--color-expense)] sm:text-sm">
+                {ratesError}
+              </p>
             )}
 
             {breakdown.length > 0 && combinedTotal != null && (

@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { TaskCalendarDay } from "@/lib/api";
+import { getReadableItemColor } from "@/lib/color-utils";
 import {
   addMonths,
   getMonthCalendarDays,
@@ -10,6 +11,7 @@ import {
   toLocalDateKey,
 } from "@/lib/dates";
 import { cn } from "@/lib/utils";
+import { useThemeStore } from "@/store/theme";
 
 const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MAX_HABIT_SQUARES = 4;
@@ -28,61 +30,38 @@ function monthKey(date: Date): string {
   return `${y}-${m}`;
 }
 
-function getCellStyle(total: number, completed: number, isSelected: boolean) {
+function getCellStyle(
+  total: number,
+  completed: number,
+  isSelected: boolean,
+): React.CSSProperties {
+  const selectionRing = isSelected
+    ? { boxShadow: "0 0 0 2px var(--color-inverse)" }
+    : {};
+
   if (total === 0) {
     return {
-      background:
-        "color-mix(in srgb, var(--color-inverse) 5%, transparent)",
+      background: "var(--color-surface-subtle)",
+      ...selectionRing,
     };
   }
 
   const ratio = completed / total;
-  const accent = "var(--color-accent)";
-  const empty = `color-mix(in srgb, ${accent} 18%, transparent)`;
+  const empty = "color-mix(in srgb, var(--color-inverse) 7%, transparent)";
+  const partialFill =
+    "color-mix(in srgb, var(--color-inverse) 20%, transparent)";
+  const fullFill =
+    "color-mix(in srgb, var(--color-inverse) 26%, transparent)";
 
   return {
     background:
       ratio >= 1
-        ? accent
+        ? fullFill
         : ratio > 0
-          ? `linear-gradient(to top, ${accent} ${ratio * 100}%, ${empty} ${ratio * 100}%)`
+          ? `linear-gradient(to top, ${partialFill} ${ratio * 100}%, ${empty} ${ratio * 100}%)`
           : empty,
-    ...(isSelected ? { boxShadow: `0 0 0 2px ${accent}` } : {}),
+    ...selectionRing,
   };
-}
-
-/** Solid date color — gradient text clipped to glyphs is unreliable in calendar cells. */
-function getDateTextStyle(
-  total: number,
-  completed: number,
-): React.CSSProperties {
-  if (total === 0) {
-    return { color: "var(--color-inverse)" };
-  }
-
-  const ratio = completed / total;
-
-  if (ratio >= 1) {
-    return { color: "var(--color-on-accent)" };
-  }
-
-  if (ratio <= 0) {
-    return { color: "var(--color-inverse)" };
-  }
-
-  return {
-    color: "var(--color-inverse)",
-    textShadow:
-      "0 0 3px var(--color-base), 0 0 6px color-mix(in srgb, var(--color-base) 70%, transparent)",
-  };
-}
-
-/** Task count sits in the top-right, on the unfilled zone unless the day is fully complete. */
-function getCountTextColor(total: number, completed: number): string {
-  if (total === 0) return "var(--color-inverse)";
-  return completed >= total
-    ? "var(--color-on-accent)"
-    : "var(--color-inverse)";
 }
 
 export function TaskCalendar({
@@ -92,6 +71,7 @@ export function TaskCalendar({
   onSelectDate,
   days,
 }: TaskCalendarProps) {
+  const mode = useThemeStore((state) => state.mode);
   const todayKey = getTodayKey();
   const monthLabel = viewMonth.toLocaleDateString(undefined, {
     month: "long",
@@ -109,15 +89,7 @@ export function TaskCalendar({
   );
 
   return (
-    <section
-      className="rounded-2xl p-4 sm:p-5"
-      style={{
-        background:
-          "color-mix(in srgb, var(--color-inverse) 8%, var(--color-base))",
-        border:
-          "1px solid color-mix(in srgb, var(--color-inverse) 10%, transparent)",
-      }}
-    >
+    <section className="app-card rounded-2xl p-4 sm:p-5">
       <div className="mb-4 flex items-center justify-between">
         <button
           type="button"
@@ -162,8 +134,6 @@ export function TaskCalendar({
           const isToday = dateKey === todayKey;
           const isSelected = dateKey === selectedDate;
           const isFuture = dateKey > todayKey;
-          const dateTextStyle = getDateTextStyle(total, completed);
-          const countTextColor = getCountTextColor(total, completed);
 
           return (
             <button
@@ -174,8 +144,10 @@ export function TaskCalendar({
               onClick={() => onSelectDate(dateKey)}
               className={cn(
                 "relative flex aspect-square flex-col items-center justify-center rounded-lg text-sm transition-transform active:scale-95",
-                isFuture && "opacity-40",
-                isToday && !isSelected && "ring-1 ring-[var(--color-accent)]",
+                isFuture && "opacity-45",
+                isToday &&
+                  !isSelected &&
+                  "ring-1 ring-[color-mix(in_srgb,var(--color-inverse)_40%,transparent)]",
               )}
               style={getCellStyle(total, completed, isSelected)}
             >
@@ -186,11 +158,13 @@ export function TaskCalendar({
                       key={habit.id}
                       aria-hidden
                       className="h-1.5 w-1.5 shrink-0 rounded-sm sm:h-2 sm:w-2"
-                      style={{ background: habit.color }}
+                      style={{
+                        background: getReadableItemColor(habit.color, mode),
+                      }}
                     />
                   ))}
                   {overflowCount > 0 && (
-                    <span className="text-[7px] leading-none opacity-50">
+                    <span className="text-[7px] leading-none opacity-55">
                       +{overflowCount}
                     </span>
                   )}
@@ -198,18 +172,12 @@ export function TaskCalendar({
               )}
 
               {total > 0 && (
-                <span
-                  className="absolute right-1 top-0.5 text-[10px] leading-none opacity-45"
-                  style={{ color: countTextColor }}
-                >
+                <span className="absolute right-1 top-0.5 text-[10px] leading-none opacity-50">
                   {total}
                 </span>
               )}
 
-              <span
-                className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center text-sm font-medium leading-none tabular-nums"
-                style={dateTextStyle}
-              >
+              <span className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center text-sm font-medium leading-none tabular-nums">
                 {day.getDate()}
               </span>
             </button>
