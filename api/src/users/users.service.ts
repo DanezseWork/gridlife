@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
+import { serializeUserSettings } from '../settings/settings.service';
 
 @Injectable()
 export class UsersService {
@@ -17,6 +18,9 @@ export class UsersService {
       },
     });
 
-    return user;
+    return {
+      ...user,
+      settings: user.settings ? serializeUserSettings(user.settings) : null,
+    };
   }
 }

@@ -3,9 +3,10 @@
 import { useState } from "react";
 import { Check, GripVertical, Pencil, Plus, Trash2, X, ArrowRight, EyeOff } from "lucide-react";
 import { EditTaskDialog, type EditTaskForm } from "@/components/edit-task-dialog";
+import { TaskMetaChips } from "@/components/task-meta-chips";
 import { getOnAccentColor, getReadableItemColor } from "@/lib/color-utils";
 import { getHabitIconComponent } from "@/lib/habit-icons";
-import type { Subtask, Task } from "@/lib/api";
+import type { Subtask, Task, TaskArea, TaskKind, TaskStatus } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useThemeStore } from "@/store/theme";
 
@@ -23,7 +24,14 @@ interface TaskListItemProps {
   allowHabitUntrack?: boolean;
   onUpdate?: (
     taskId: string,
-    data: { title: string; details?: string },
+    data: {
+      title: string;
+      details?: string;
+      status?: TaskStatus;
+      kind?: TaskKind;
+      area?: TaskArea | null;
+      dropReason?: string;
+    },
   ) => Promise<void>;
   onCreateSubtask?: (taskId: string, title: string) => Promise<void>;
   onToggleSubtask?: (taskId: string, subtaskId: string) => Promise<void>;
@@ -253,7 +261,11 @@ export function TaskListItem({
     if (!onUpdate) return;
     await onUpdate(task.id, {
       title: form.title,
-      details: form.details || undefined,
+      details: form.details,
+      status: form.status,
+      kind: form.kind,
+      area: form.area,
+      dropReason: form.dropReason,
     });
   }
 
@@ -372,7 +384,7 @@ export function TaskListItem({
         )}
 
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {HabitIcon && habitColor && (
               <span
                 className="flex h-5 w-5 shrink-0 items-center justify-center rounded"
@@ -392,6 +404,13 @@ export function TaskListItem({
             >
               {task.title}
             </h3>
+            {!task.habitId && (
+              <TaskMetaChips
+                kind={task.kind}
+                area={task.area}
+                status={task.completed ? "done" : task.status}
+              />
+            )}
             {isMultiTapHabit && (
               <span
                 className="shrink-0 rounded-md px-1.5 py-0.5 font-data text-[10px] font-semibold sm:text-xs"
@@ -549,6 +568,9 @@ export function TaskListItem({
           onOpenChange={setEditOpen}
           initialTitle={task.title}
           initialDetails={task.details ?? ""}
+          initialStatus={task.status}
+          initialKind={task.kind}
+          initialArea={task.area}
           onSave={handleSaveTask}
         />
       )}

@@ -23,7 +23,18 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SelectPicker } from "@/components/select-picker";
-import { api, ApiError, apiPaths, peekCached, type PlannedQueueItem, type Transaction, type Wallet } from "@/lib/api";
+import { ToggleSwitch } from "@/components/toggle-switch";
+import {
+  api,
+  ApiError,
+  apiPaths,
+  peekCached,
+  TRANSACTION_CATEGORIES,
+  type PlannedQueueItem,
+  type Transaction,
+  type TransactionCategory,
+  type Wallet,
+} from "@/lib/api";
 import { getReadableItemColor } from "@/lib/color-utils";
 import { formatMoney, resolveCurrency } from "@/lib/currencies";
 import { getTodayKey, getTomorrowKey, parseDateKey } from "@/lib/dates";
@@ -141,6 +152,8 @@ export default function FinancePage() {
 
   const [txTiming, setTxTiming] = useState<"now" | "scheduled" | "recurring">("now");
   const [txType, setTxType] = useState<"income" | "expense" | "transfer">("expense");
+  const [category, setCategory] = useState<TransactionCategory>("other");
+  const [excludeFromFlex, setExcludeFromFlex] = useState(false);
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   const [date, setDate] = useState(getTodayKey());
@@ -240,6 +253,8 @@ export default function FinancePage() {
           type: txType,
           amount: parseFloat(amount),
           date,
+          category,
+          excludeFromFlex: txType === "expense" ? excludeFromFlex : false,
           note: note || undefined,
           fromWalletId:
             txType === "expense" || txType === "transfer" ? fromWalletId : undefined,
@@ -250,6 +265,7 @@ export default function FinancePage() {
                 ? effectiveToWalletId
                 : undefined,
         });
+        void api.getCheckin(date).catch(() => undefined);
       } else {
         await api.createPlannedTransaction({
           type: txType,
@@ -277,6 +293,7 @@ export default function FinancePage() {
       }
       setAmount("");
       setNote("");
+      setExcludeFromFlex(false);
       setOverdraftConfirmOpen(false);
       setTxDialogOpen(false);
       await loadData({ silent: true });
@@ -350,10 +367,11 @@ export default function FinancePage() {
       ? Number(fromWallet.balance) - parsedAmount
       : 0;
 
+  const minAmount = txTiming === "now" && txType === "expense" ? 0 : 0.01;
   const canCreateTransaction =
-    Boolean(amount) &&
+    amount.trim() !== "" &&
     !Number.isNaN(parsedAmount) &&
-    parsedAmount >= 0.01 &&
+    parsedAmount >= minAmount &&
     !isFutureDate &&
     !invalidScheduledDate &&
     !invalidRecurringSchedule &&
@@ -496,7 +514,14 @@ export default function FinancePage() {
                   <button
                     key={t}
                     type="button"
-                    onClick={() => setTxType(t)}
+                    onClick={() => {
+                      setTxType(t);
+                      if (t === "income") {
+                        setCategory("income");
+                      } else if (category === "income") {
+                        setCategory("other");
+                      }
+                    }}
                     className={cn(
                       "min-h-11 flex-1 rounded-lg border px-2 py-2 text-xs capitalize transition-colors sm:text-sm",
                       txType === t
@@ -514,7 +539,7 @@ export default function FinancePage() {
                 <Input
                   type="number"
                   step="0.01"
-                  min="0.01"
+                  min={minAmount === 0 ? "0" : "0.01"}
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
                   className="font-data min-h-11 sm:min-h-12"
@@ -569,25 +594,68 @@ export default function FinancePage() {
               )}
 
               {txTiming === "now" ? (
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="space-y-2">
-                    <Label>Date</Label>
-                    <Input
-                      type="date"
-                      value={date}
-                      max={today}
-                      onChange={(e) => setDate(e.target.value)}
-                      className="min-h-11 sm:min-h-12"
-                    />
+                <div className="space-y-4">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="space-y-2">
+                      <Label>Date</Label>
+                      <Input
+                        type="date"
+                        value={date}
+                        max={today}
+                        onChange={(e) => setDate(e.target.value)}
+                        className="min-h-11 sm:min-h-12"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label>Category</Label>
+                      <SelectPicker
+                        value={category}
+                        onChange={(val) =>
+                          setCategory(val as TransactionCategory)
+                        }
+                        options={TRANSACTION_CATEGORIES.map((cat) => ({
+                          value: cat,
+                          label: cat.charAt(0).toUpperCase() + cat.slice(1),
+                        }))}
+                      />
+                    </div>
                   </div>
                   <div className="space-y-2">
                     <Label>Note (optional)</Label>
                     <Input
                       value={note}
                       onChange={(e) => setNote(e.target.value)}
+                      placeholder={
+                        txType === "expense" && parsedAmount === 0
+                          ? "What was covered?"
+                          : undefined
+                      }
                       className="min-h-11 sm:min-h-12"
                     />
                   </div>
+                  {txType === "expense" && (
+                    <div
+                      className="flex items-center justify-between gap-3 rounded-xl px-3 py-2.5"
+                      style={{
+                        background: "var(--color-surface-subtle)",
+                        border: "1px solid var(--color-border)",
+                      }}
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-medium sm:text-sm">
+                          Exclude from flex
+                        </p>
+                        <p className="text-[11px] opacity-55">
+                          One-off cost paid from savings
+                        </p>
+                      </div>
+                      <ToggleSwitch
+                        checked={excludeFromFlex}
+                        onCheckedChange={setExcludeFromFlex}
+                        aria-label="Exclude from flex"
+                      />
+                    </div>
+                  )}
                 </div>
               ) : (
                 <>

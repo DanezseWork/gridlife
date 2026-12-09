@@ -8,6 +8,7 @@ What is done, what is next, and known gaps. Ask the owner before starting anythi
 - One-time import of the owner's wallets, recurring bills, habits and open tasks from Notion and Google Calendar (see [DECISIONS.md](DECISIONS.md#d11-notion-stays-the-source-of-truth-gridlife-data-was-a-one-time-import-dec-9-2026)).
 - Faster tab loading: API in Tokyo, diff-based habit-task sync, client cache + prefetch.
 - Simplified theming to Dark and Light mode only, unified clean minimal cards across all tabs, and fixed light-mode surfaces and contrast (see [DECISIONS.md](DECISIONS.md#d12-dark-and-light-mode-only-clean-minimal-ui-across-all-tabs-dec-9-2026)).
+- Replaced Notion Money Log, Tasks, and Daily Check-in as single source of truth: transaction categories, `excludeFromFlex`, and `0`-amount expenses; budget settings on `UserSettings` + Settings UI; open-loop tasks (`status`, `kind`, `area`) with an actionable Overdue section; `DailyCheckin` model and one-tap Check-in card; and the compact `gridlife.*` Claude SQL interface (see [DECISIONS.md](DECISIONS.md#d13-gridlife-replaces-notion-as-single-source-of-truth-claude-uses-a-compact-postgres-sql-interface-dec-9-2026) and [CLAUDE_INTERFACE.md](CLAUDE_INTERFACE.md)).
 
 ## Next
 
@@ -28,10 +29,6 @@ Wrap `web` with Capacitor and install it on the owner's iPhone with a free Apple
 - No restore UI for archived habits.
 - The default `currency` setting exists in the API but not in the Settings UI.
 - Lint errors that predate the December changes: 1 in `api` (unused `entry`), 4 in `web` (`react-hooks/set-state-in-effect`). New code should not add more.
-
-## Open questions for the owner
-
-- Should Gridlife replace the Notion Money Log for daily spending, or stay a dashboard? Until answered, Notion stays the source of truth and nothing syncs between them.
 
 ## Not planned
 

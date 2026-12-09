@@ -2,6 +2,7 @@ import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { TimezoneMiddleware } from './common/middleware/timezone.middleware';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { AuthModule } from './auth/auth.module';
+import { CheckinsModule } from './checkins/checkins.module';
 import { HealthController } from './health.controller';
 import { JwtAuthGuard } from './auth/jwt-auth.guard';
 import { HabitsModule } from './habits/habits.module';
@@ -22,6 +23,7 @@ import { WalletsModule } from './wallets/wallets.module';
     UsersModule,
     HabitsModule,
     TasksModule,
+    CheckinsModule,
     WalletsModule,
     TransactionsModule,
     PlannedTransactionsModule,

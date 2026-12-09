@@ -28,7 +28,10 @@ export function DataPrefetch() {
       .catch(ignore);
 
     const timer = window.setTimeout(() => {
-      api.getTasks(getTodayKey()).catch(ignore);
+      const todayKey = getTodayKey();
+      api.getTasks(todayKey).catch(ignore);
+      api.getOverdueTasks().catch(ignore);
+      api.getCheckin(todayKey).catch(ignore);
       api.getTaskCalendar(monthKey(new Date())).catch(ignore);
       api.getHabits().catch(ignore);
       api.getWallets().catch(ignore);

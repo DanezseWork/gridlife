@@ -4,12 +4,31 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { Plus } from "lucide-react";
 import { AddTaskDialog, type NewTaskForm } from "@/components/add-task-dialog";
+import { DailyCheckinCard } from "@/components/daily-checkin-card";
+import { OverdueTasksSection } from "@/components/overdue-tasks-section";
 import { PageContainer } from "@/components/page-container";
 import { ScanlineSkeleton } from "@/components/scanline-skeleton";
 import { SortableTaskList } from "@/components/sortable-task-list";
 import { TaskCalendar, monthKey } from "@/components/task-calendar";
-import { api, apiPaths, peekCached, type Task, type TaskCalendarDay } from "@/lib/api";
-import { getTodayKey, getYesterdayKey, isLoggableHabitDateKey, isPastDateKey, isReadOnlyTaskDateKey, parseDateKey } from "@/lib/dates";
+import {
+  api,
+  apiPaths,
+  peekCached,
+  type DailyCheckinResponse,
+  type Task,
+  type TaskArea,
+  type TaskCalendarDay,
+  type TaskKind,
+  type TaskStatus,
+} from "@/lib/api";
+import {
+  getTodayKey,
+  getYesterdayKey,
+  isLoggableHabitDateKey,
+  isPastDateKey,
+  isReadOnlyTaskDateKey,
+  parseDateKey,
+} from "@/lib/dates";
 
 function formatSelectedDateLabel(dateKey: string): string {
   const todayKey = getTodayKey();
@@ -35,6 +54,12 @@ export default function TasksPage() {
   const [tasks, setTasks] = useState<Task[]>(
     () => peekCached<Task[]>(apiPaths.tasks(todayKey)) ?? [],
   );
+  const [overdueTasks, setOverdueTasks] = useState<Task[]>(
+    () => peekCached<Task[]>(apiPaths.overdueTasks) ?? [],
+  );
+  const [checkinData, setCheckinData] = useState<DailyCheckinResponse | null>(
+    () => peekCached<DailyCheckinResponse>(apiPaths.checkin(todayKey)) ?? null,
+  );
   const [calendarDays, setCalendarDays] = useState<TaskCalendarDay[]>(
     () =>
       peekCached<TaskCalendarDay[]>(
@@ -57,57 +82,96 @@ export default function TasksPage() {
     [tasks],
   );
 
-  const loadTasks = useCallback(async (date: string, options?: { silent?: boolean }) => {
-    // Show the last copy right away; refresh in the background.
-    const cached = peekCached<Task[]>(apiPaths.tasks(date));
-    if (cached) setTasks(cached);
-    const showSkeleton = !options?.silent && !cached;
-    if (showSkeleton) {
-      setLoadingTasks(true);
-    }
-    try {
-      const data = await api.getTasks(date);
-      setTasks(data);
-    } finally {
+  const loadTasks = useCallback(
+    async (date: string, options?: { silent?: boolean }) => {
+      const cached = peekCached<Task[]>(apiPaths.tasks(date));
+      if (cached && !options?.silent) setTasks(cached);
+      const showSkeleton = !options?.silent && !cached;
       if (showSkeleton) {
-        setLoadingTasks(false);
+        setLoadingTasks(true);
       }
-    }
+      try {
+        const data = await api.getTasks(date);
+        setTasks(data);
+      } finally {
+        if (showSkeleton) {
+          setLoadingTasks(false);
+        }
+      }
+    },
+    [],
+  );
+
+  const loadOverdue = useCallback(async () => {
+    const data = await api.getOverdueTasks();
+    setOverdueTasks(data);
   }, []);
 
-  const loadCalendar = useCallback(async (month: Date, options?: { silent?: boolean }) => {
-    const cached = peekCached<TaskCalendarDay[]>(
-      apiPaths.taskCalendar(monthKey(month)),
-    );
-    if (cached) setCalendarDays(cached);
-    const showSkeleton = !options?.silent && !cached;
-    if (showSkeleton) {
-      setLoadingCalendar(true);
-    }
-    try {
-      const data = await api.getTaskCalendar(monthKey(month));
-      setCalendarDays(data);
-    } finally {
+  const loadCalendar = useCallback(
+    async (month: Date, options?: { silent?: boolean }) => {
+      const cached = peekCached<TaskCalendarDay[]>(
+        apiPaths.taskCalendar(monthKey(month)),
+      );
+      if (cached && !options?.silent) setCalendarDays(cached);
+      const showSkeleton = !options?.silent && !cached;
       if (showSkeleton) {
-        setLoadingCalendar(false);
+        setLoadingCalendar(true);
       }
-    }
-  }, []);
+      try {
+        const data = await api.getTaskCalendar(monthKey(month));
+        setCalendarDays(data);
+      } finally {
+        if (showSkeleton) {
+          setLoadingCalendar(false);
+        }
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
-    loadTasks(selectedDate);
+    void loadTasks(selectedDate);
+    api
+      .getCheckin(selectedDate)
+      .then((data) => setCheckinData(data))
+      .catch(() => undefined);
   }, [selectedDate, loadTasks]);
 
   useEffect(() => {
-    loadCalendar(viewMonth);
+    api
+      .getOverdueTasks()
+      .then((data) => setOverdueTasks(data))
+      .catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    void loadCalendar(viewMonth);
   }, [viewMonth, loadCalendar]);
+
+  async function refreshAll() {
+    await Promise.all([
+      loadTasks(selectedDate, { silent: true }),
+      loadOverdue(),
+      loadCalendar(viewMonth, { silent: true }),
+    ]);
+  }
+
+  async function handleSaveCheckin(payload: {
+    bibleRecapDay: number | null;
+    runKm: number | null;
+    runSeconds: number | null;
+    studySession: string | null;
+    floorDay: boolean;
+    phoneOut: boolean;
+    notes: string | null;
+  }) {
+    const saved = await api.saveCheckin(selectedDate, payload);
+    setCheckinData(saved);
+  }
 
   async function handleToggle(taskId: string) {
     await api.toggleTask(taskId);
-    await Promise.all([
-      loadTasks(selectedDate, { silent: true }),
-      loadCalendar(viewMonth, { silent: true }),
-    ]);
+    await refreshAll();
   }
 
   async function handleCreate(form: NewTaskForm) {
@@ -115,35 +179,25 @@ export default function TasksPage() {
       title: form.title,
       details: form.details || undefined,
       date: selectedDate,
+      kind: form.kind,
+      area: form.area,
     });
-    await Promise.all([
-      loadTasks(selectedDate, { silent: true }),
-      loadCalendar(viewMonth, { silent: true }),
-    ]);
+    await refreshAll();
   }
 
   async function handleCreateHabit(habitId: string) {
     await api.createHabitTask({ habitId, date: selectedDate });
-    await Promise.all([
-      loadTasks(selectedDate, { silent: true }),
-      loadCalendar(viewMonth, { silent: true }),
-    ]);
+    await refreshAll();
   }
 
   async function handleDelete(taskId: string) {
     await api.deleteTask(taskId);
-    await Promise.all([
-      loadTasks(selectedDate, { silent: true }),
-      loadCalendar(viewMonth, { silent: true }),
-    ]);
+    await refreshAll();
   }
 
   async function handleUntrack(taskId: string) {
     await api.untrackHabitTask(taskId);
-    await Promise.all([
-      loadTasks(selectedDate, { silent: true }),
-      loadCalendar(viewMonth, { silent: true }),
-    ]);
+    await refreshAll();
   }
 
   async function handleReorder(taskIds: string[]) {
@@ -155,48 +209,50 @@ export default function TasksPage() {
     setTransferringTaskId(taskId);
     try {
       await api.transferTaskToToday(taskId);
-      await Promise.all([
-        loadTasks(selectedDate, { silent: true }),
-        loadCalendar(viewMonth, { silent: true }),
-      ]);
+      await refreshAll();
     } finally {
       setTransferringTaskId(null);
     }
   }
 
+  async function handleOverdueDone(taskId: string) {
+    await api.updateTask(taskId, { status: "done" });
+    await refreshAll();
+  }
+
+  async function handleOverdueDrop(taskId: string, reason: string) {
+    await api.updateTask(taskId, { status: "dropped", dropReason: reason });
+    await refreshAll();
+  }
+
   async function handleCreateSubtask(taskId: string, title: string) {
     await api.createSubtask(taskId, title);
-    await Promise.all([
-      loadTasks(selectedDate, { silent: true }),
-      loadCalendar(viewMonth, { silent: true }),
-    ]);
+    await refreshAll();
   }
 
   async function handleToggleSubtask(taskId: string, subtaskId: string) {
     await api.toggleSubtask(taskId, subtaskId);
-    await Promise.all([
-      loadTasks(selectedDate, { silent: true }),
-      loadCalendar(viewMonth, { silent: true }),
-    ]);
+    await refreshAll();
   }
 
   async function handleDeleteSubtask(taskId: string, subtaskId: string) {
     await api.deleteSubtask(taskId, subtaskId);
-    await Promise.all([
-      loadTasks(selectedDate, { silent: true }),
-      loadCalendar(viewMonth, { silent: true }),
-    ]);
+    await refreshAll();
   }
 
   async function handleUpdate(
     taskId: string,
-    data: { title: string; details?: string },
+    data: {
+      title: string;
+      details?: string;
+      status?: TaskStatus;
+      kind?: TaskKind;
+      area?: TaskArea | null;
+      dropReason?: string;
+    },
   ) {
     await api.updateTask(taskId, data);
-    await Promise.all([
-      loadTasks(selectedDate, { silent: true }),
-      loadCalendar(viewMonth, { silent: true }),
-    ]);
+    await refreshAll();
   }
 
   async function handleUpdateSubtask(
@@ -205,14 +261,17 @@ export default function TasksPage() {
     title: string,
   ) {
     await api.updateSubtask(taskId, subtaskId, title);
-    await Promise.all([
-      loadTasks(selectedDate, { silent: true }),
-      loadCalendar(viewMonth, { silent: true }),
-    ]);
+    await refreshAll();
   }
 
   function handleSelectDate(dateKey: string) {
     setSelectedDate(dateKey);
+    const cachedTasks = peekCached<Task[]>(apiPaths.tasks(dateKey));
+    if (cachedTasks) setTasks(cachedTasks);
+    const cachedCheckin = peekCached<DailyCheckinResponse>(
+      apiPaths.checkin(dateKey),
+    );
+    setCheckinData(cachedCheckin ?? null);
     const date = parseDateKey(dateKey);
     setViewMonth(new Date(date.getFullYear(), date.getMonth(), 1));
   }
@@ -220,6 +279,7 @@ export default function TasksPage() {
   const isReadOnlyDate = isReadOnlyTaskDateKey(selectedDate);
   const isPastDate = isPastDateKey(selectedDate);
   const isYesterday = selectedDate === getYesterdayKey();
+  const isCheckinEditable = isLoggableHabitDateKey(selectedDate);
 
   const canToggleTask = (task: Task) => {
     if (isReadOnlyDate) return false;
@@ -264,6 +324,22 @@ export default function TasksPage() {
             </button>
           )}
         </header>
+
+        <DailyCheckinCard
+          date={selectedDate}
+          data={checkinData}
+          editable={isCheckinEditable}
+          onSave={handleSaveCheckin}
+        />
+
+        {selectedDate === todayKey && (
+          <OverdueTasksSection
+            tasks={overdueTasks}
+            onDone={handleOverdueDone}
+            onMoveToToday={handleTransferToToday}
+            onDrop={handleOverdueDrop}
+          />
+        )}
 
         <div className="mb-6 flex flex-col gap-3 sm:gap-4">
           {loadingTasks ? (

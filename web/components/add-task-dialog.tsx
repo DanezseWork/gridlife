@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Check } from "lucide-react";
 import {
   Dialog,
@@ -11,7 +11,14 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ScanlineSkeleton } from "@/components/scanline-skeleton";
-import { api, type AvailableHabit } from "@/lib/api";
+import {
+  api,
+  TASK_AREAS,
+  TASK_KINDS,
+  type AvailableHabit,
+  type TaskArea,
+  type TaskKind,
+} from "@/lib/api";
 import { getReadableItemColor } from "@/lib/color-utils";
 import { getHabitIconComponent } from "@/lib/habit-icons";
 import { cn } from "@/lib/utils";
@@ -20,6 +27,8 @@ import { useThemeStore } from "@/store/theme";
 export interface NewTaskForm {
   title: string;
   details: string;
+  kind: TaskKind;
+  area: TaskArea | null;
 }
 
 type AddMode = "task" | "habit";
@@ -32,51 +41,98 @@ interface AddTaskDialogProps {
   onCreateHabit: (habitId: string) => Promise<void>;
 }
 
-export function AddTaskDialog({
-  open,
-  onOpenChange,
+function HabitOptionRow({
+  habit,
+  selected,
+  onSelect,
+}: {
+  habit: AvailableHabit;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const modeTheme = useThemeStore((state) => state.mode);
+  const habitColor = getReadableItemColor(habit.color, modeTheme);
+  const Icon = getHabitIconComponent(habit.icon);
+
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={onSelect}
+        className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition-transform active:scale-[0.99]"
+        style={{
+          background: selected
+            ? `color-mix(in srgb, ${habitColor} 14%, var(--color-popover))`
+            : "var(--color-surface-subtle)",
+          border: selected
+            ? `1px solid color-mix(in srgb, ${habitColor} 45%, transparent)`
+            : "1px solid var(--color-border)",
+        }}
+      >
+        <span
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
+          style={{
+            background: `color-mix(in srgb, ${habitColor} 16%, transparent)`,
+            color: habitColor,
+          }}
+        >
+          {/* eslint-disable-next-line react-hooks/static-components */}
+          <Icon className="h-4 w-4" strokeWidth={2.5} />
+        </span>
+
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium">
+            {habit.name}
+          </span>
+          <span className="block truncate text-xs opacity-50">
+            {habit.scheduleSummary}
+          </span>
+        </span>
+
+        {selected && (
+          <Check
+            className="h-4 w-4 shrink-0"
+            style={{ color: habitColor }}
+            strokeWidth={2.5}
+          />
+        )}
+      </button>
+    </li>
+  );
+}
+
+function AddTaskDialogBody({
   date,
+  onClose,
   onCreateTask,
   onCreateHabit,
-}: AddTaskDialogProps) {
-  const mode_theme = useThemeStore((state) => state.mode);
+}: {
+  date: string;
+  onClose: () => void;
+  onCreateTask: (form: NewTaskForm) => Promise<void>;
+  onCreateHabit: (habitId: string) => Promise<void>;
+}) {
   const [mode, setMode] = useState<AddMode>("task");
   const [title, setTitle] = useState("");
   const [details, setDetails] = useState("");
+  const [kind, setKind] = useState<TaskKind>("task");
+  const [area, setArea] = useState<TaskArea | null>(null);
   const [habits, setHabits] = useState<AvailableHabit[]>([]);
   const [loadingHabits, setLoadingHabits] = useState(false);
   const [selectedHabitId, setSelectedHabitId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  useEffect(() => {
-    if (!open) {
-      setMode("task");
-      setTitle("");
-      setDetails("");
-      setHabits([]);
+  function handleSelectMode(nextMode: AddMode) {
+    setMode(nextMode);
+    if (nextMode === "habit") {
+      setLoadingHabits(true);
       setSelectedHabitId(null);
-      return;
+      api
+        .getAvailableHabits(date)
+        .then((data) => setHabits(data))
+        .finally(() => setLoadingHabits(false));
     }
-
-    if (mode !== "habit") return;
-
-    let cancelled = false;
-    setLoadingHabits(true);
-    setSelectedHabitId(null);
-
-    api
-      .getAvailableHabits(date)
-      .then((data) => {
-        if (!cancelled) setHabits(data);
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingHabits(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [open, mode, date]);
+  }
 
   async function handleSubmitTask(e: React.FormEvent) {
     e.preventDefault();
@@ -84,8 +140,13 @@ export function AddTaskDialog({
 
     setSubmitting(true);
     try {
-      await onCreateTask({ title: title.trim(), details: details.trim() });
-      onOpenChange(false);
+      await onCreateTask({
+        title: title.trim(),
+        details: details.trim(),
+        kind,
+        area,
+      });
+      onClose();
     } finally {
       setSubmitting(false);
     }
@@ -97,164 +158,192 @@ export function AddTaskDialog({
     setSubmitting(true);
     try {
       await onCreateHabit(selectedHabitId);
-      onOpenChange(false);
+      onClose();
     } finally {
       setSubmitting(false);
     }
   }
 
   return (
+    <>
+      <div
+        className="grid grid-cols-2 gap-1 rounded-xl p-1"
+        style={{
+          background: "var(--color-surface-subtle)",
+          border: "1px solid var(--color-border)",
+        }}
+      >
+        {(["task", "habit"] as const).map((option) => (
+          <button
+            key={option}
+            type="button"
+            onClick={() => handleSelectMode(option)}
+            className={cn(
+              "rounded-lg py-2 text-sm font-medium capitalize transition-colors",
+              mode === option ? "btn-accent" : "opacity-60 hover:opacity-90",
+            )}
+          >
+            {option}
+          </button>
+        ))}
+      </div>
+
+      {mode === "task" ? (
+        <form onSubmit={handleSubmitTask} className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="task-title">Title</Label>
+            <Input
+              id="task-title"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="What needs doing?"
+              autoFocus
+            />
+          </div>
+
+          <div className="space-y-2">
+            <Label>Kind</Label>
+            <div className="flex flex-wrap gap-1.5">
+              {TASK_KINDS.map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  onClick={() => setKind(option)}
+                  className={cn(
+                    "min-h-8 flex-1 rounded-lg border px-2.5 py-1.5 text-xs capitalize transition-colors",
+                    kind === option
+                      ? "chip-active"
+                      : "border-[var(--color-border)] opacity-70 hover:opacity-100",
+                  )}
+                >
+                  {option}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <Label>Area (optional)</Label>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => setArea(null)}
+                className={cn(
+                  "min-h-8 rounded-lg border px-2.5 py-1 text-xs transition-colors",
+                  area === null
+                    ? "chip-active"
+                    : "border-[var(--color-border)] opacity-70 hover:opacity-100",
+                )}
+              >
+                None
+              </button>
+              {TASK_AREAS.map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  onClick={() => setArea(option)}
+                  className={cn(
+                    "min-h-8 rounded-lg border px-2.5 py-1 text-xs capitalize transition-colors",
+                    area === option
+                      ? "chip-active"
+                      : "border-[var(--color-border)] opacity-70 hover:opacity-100",
+                  )}
+                >
+                  {option}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="task-details">Details (optional)</Label>
+            <Input
+              id="task-details"
+              value={details}
+              onChange={(e) => setDetails(e.target.value)}
+              placeholder="Notes or context"
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={!title.trim() || submitting}
+            className="btn-accent w-full rounded-lg py-2.5 text-sm font-medium disabled:opacity-40"
+          >
+            {submitting ? "Adding…" : "Add task"}
+          </button>
+        </form>
+      ) : (
+        <div className="space-y-4">
+          <p className="text-xs opacity-50">
+            Only habits with tracking turned on that are not already on this
+            day.
+          </p>
+
+          {loadingHabits ? (
+            <div className="space-y-2">
+              <ScanlineSkeleton className="h-14 rounded-xl" />
+              <ScanlineSkeleton className="h-14 rounded-xl" />
+            </div>
+          ) : habits.length === 0 ? (
+            <div
+              className="rounded-xl px-4 py-6 text-center text-sm opacity-60"
+              style={{
+                background: "var(--color-surface-subtle)",
+                border: "1px solid var(--color-border)",
+              }}
+            >
+              No habits available to add. Turn on tracking for a habit on the
+              Habits page, or they may already be on this day.
+            </div>
+          ) : (
+            <ul className="max-h-64 space-y-2 overflow-y-auto">
+              {habits.map((habit) => (
+                <HabitOptionRow
+                  key={habit.id}
+                  habit={habit}
+                  selected={selectedHabitId === habit.id}
+                  onSelect={() => setSelectedHabitId(habit.id)}
+                />
+              ))}
+            </ul>
+          )}
+
+          <button
+            type="button"
+            disabled={!selectedHabitId || submitting || habits.length === 0}
+            onClick={() => void handleSubmitHabit()}
+            className="btn-accent w-full rounded-lg py-2.5 text-sm font-medium disabled:opacity-40"
+          >
+            {submitting ? "Adding…" : "Add habit"}
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+export function AddTaskDialog({
+  open,
+  onOpenChange,
+  date,
+  onCreateTask,
+  onCreateHabit,
+}: AddTaskDialogProps) {
+  return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Add to day</DialogTitle>
         </DialogHeader>
-
-        <div
-          className="grid grid-cols-2 gap-1 rounded-xl p-1"
-          style={{
-            background: "var(--color-surface-subtle)",
-            border: "1px solid var(--color-border)",
-          }}
-        >
-          {(["task", "habit"] as const).map((option) => (
-            <button
-              key={option}
-              type="button"
-              onClick={() => setMode(option)}
-              className={cn(
-                "rounded-lg py-2 text-sm font-medium capitalize transition-colors",
-                mode === option ? "btn-accent" : "opacity-60 hover:opacity-90",
-              )}
-            >
-              {option}
-            </button>
-          ))}
-        </div>
-
-        {mode === "task" ? (
-          <form onSubmit={handleSubmitTask} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="task-title">Title</Label>
-              <Input
-                id="task-title"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="What needs doing?"
-                autoFocus
-              />
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="task-details">Details (optional)</Label>
-              <Input
-                id="task-details"
-                value={details}
-                onChange={(e) => setDetails(e.target.value)}
-                placeholder="Notes or context"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={!title.trim() || submitting}
-              className="btn-accent w-full rounded-lg py-2.5 text-sm font-medium disabled:opacity-40"
-            >
-              {submitting ? "Adding…" : "Add task"}
-            </button>
-          </form>
-        ) : (
-          <div className="space-y-4">
-            <p className="text-xs opacity-50">
-              Only habits with tracking turned on that are not already on this
-              day.
-            </p>
-
-            {loadingHabits ? (
-              <div className="space-y-2">
-                <ScanlineSkeleton className="h-14 rounded-xl" />
-                <ScanlineSkeleton className="h-14 rounded-xl" />
-              </div>
-            ) : habits.length === 0 ? (
-              <div
-                className="rounded-xl px-4 py-6 text-center text-sm opacity-60"
-                style={{
-                  background: "var(--color-surface-subtle)",
-                  border: "1px solid var(--color-border)",
-                }}
-              >
-                No habits available to add. Turn on tracking for a habit on the
-                Habits page, or they may already be on this day.
-              </div>
-            ) : (
-              <ul className="max-h-64 space-y-2 overflow-y-auto">
-                {habits.map((habit) => {
-                  const Icon = getHabitIconComponent(habit.icon);
-                  const selected = selectedHabitId === habit.id;
-                  const habitColor = getReadableItemColor(
-                    habit.color,
-                    mode_theme,
-                  );
-
-                  return (
-                    <li key={habit.id}>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedHabitId(habit.id)}
-                        className={cn(
-                          "flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition-transform active:scale-[0.99]",
-                        )}
-                        style={{
-                          background: selected
-                            ? `color-mix(in srgb, ${habitColor} 14%, var(--color-popover))`
-                            : "var(--color-surface-subtle)",
-                          border: selected
-                            ? `1px solid color-mix(in srgb, ${habitColor} 45%, transparent)`
-                            : "1px solid var(--color-border)",
-                        }}
-                      >
-                        <span
-                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
-                          style={{
-                            background: `color-mix(in srgb, ${habitColor} 16%, transparent)`,
-                            color: habitColor,
-                          }}
-                        >
-                          <Icon className="h-4 w-4" strokeWidth={2.5} />
-                        </span>
-
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm font-medium">
-                            {habit.name}
-                          </span>
-                          <span className="block truncate text-xs opacity-50">
-                            {habit.scheduleSummary}
-                          </span>
-                        </span>
-
-                        {selected && (
-                          <Check
-                            className="h-4 w-4 shrink-0"
-                            style={{ color: habitColor }}
-                            strokeWidth={2.5}
-                          />
-                        )}
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-
-            <button
-              type="button"
-              disabled={!selectedHabitId || submitting || habits.length === 0}
-              onClick={() => void handleSubmitHabit()}
-              className="btn-accent w-full rounded-lg py-2.5 text-sm font-medium disabled:opacity-40"
-            >
-              {submitting ? "Adding…" : "Add habit"}
-            </button>
-          </div>
+        {open && (
+          <AddTaskDialogBody
+            key={date}
+            date={date}
+            onClose={() => onOpenChange(false)}
+            onCreateTask={onCreateTask}
+            onCreateHabit={onCreateHabit}
+          />
         )}
       </DialogContent>
     </Dialog>

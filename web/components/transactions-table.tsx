@@ -84,6 +84,7 @@ export function TransactionsTable({
 
       const haystack = [
         tx.note,
+        tx.category,
         typeConfig[tx.type].label,
         walletLabel(tx),
         tx.fromWallet?.name,
@@ -247,8 +248,34 @@ export function TransactionsTable({
                         {config.label}
                       </span>
                     </TableCell>
-                    <TableCell className="max-w-[10rem] truncate sm:max-w-none">
-                      {tx.note || config.label}
+                    <TableCell className="max-w-[10rem] sm:max-w-none">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="truncate">
+                          {tx.note || config.label}
+                        </span>
+                        {tx.category && tx.category !== "other" && tx.category !== tx.type && (
+                          <span
+                            className="shrink-0 rounded px-1.5 py-0.5 text-[10px] capitalize opacity-70"
+                            style={{
+                              background: "var(--color-surface-subtle)",
+                              border: "1px solid var(--color-border)",
+                            }}
+                          >
+                            {tx.category}
+                          </span>
+                        )}
+                        {tx.excludeFromFlex && (
+                          <span
+                            className="shrink-0 rounded px-1.5 py-0.5 text-[10px] opacity-65"
+                            style={{
+                              background: "var(--color-surface-subtle)",
+                              border: "1px solid var(--color-border)",
+                            }}
+                          >
+                            no-flex
+                          </span>
+                        )}
+                      </div>
                     </TableCell>
                     <TableCell className="hidden max-w-[12rem] truncate opacity-70 sm:table-cell">
                       {walletLabel(tx)}

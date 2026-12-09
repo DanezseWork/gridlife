@@ -5,16 +5,15 @@ How Gridlife fits together in production and the parts of the code that are not 
 ## Production topology
 
 ```
- Browser / iOS app (planned)
-        │  HTTPS, Bearer JWT
-        ▼
- Vercel project "gridlife"  (root: web)      Next.js 16, client-rendered pages
-        │  fetch(NEXT_PUBLIC_API_URL)
-        ▼
- Vercel project "gridlife-api" (root: api)   NestJS 11 as one serverless function, region hnd1 (Tokyo)
-        │  Prisma 6 over Supavisor pooler
-        ▼
- Supabase Postgres (free plan, ap-northeast-1 / Tokyo), schema "gridlife"
+ Browser / iOS app (planned)                    Claude assistant (Supabase SQL connector)
+        │  HTTPS, Bearer JWT                                   │  1 SQL call / flow -> compact jsonb
+        ▼                                                      │
+ Vercel project "gridlife"  (root: web)      Next.js 16        │
+        │  fetch(NEXT_PUBLIC_API_URL)                          │
+        ▼                                                      ▼
+ Vercel project "gridlife-api" (root: api)   NestJS 11  ──►  Supabase Postgres (ap-northeast-1 / Tokyo)
+        │  Prisma 6 over Supavisor pooler                    schema "gridlife" (tables + gridlife.* SQL fns)
+        └──────────────────────────────────────────────────►
 ```
 
 | Piece | Where | Notes |
@@ -34,13 +33,16 @@ Secrets (`DATABASE_URL`, `DIRECT_URL`, `JWT_SECRET`) live only in the Vercel pro
 - Migrations are **not** run on deploy. After adding one under `api/prisma/migrations/`, apply it by hand: `cd api && DATABASE_URL=... DIRECT_URL=... npx prisma migrate deploy`. Merge the code only after (or together with) applying the migration, because the live API reads the live DB.
 - Free Supabase projects pause after 7 days with no DB activity. Restore from the dashboard if that happens.
 - There is no sign-up. The single real user was inserted directly into `gridlife."User"` with a bcrypt password hash. Do not run `prisma:seed` against production: it deletes and recreates the demo user only, but it is still a write you do not need.
+- **Claude SQL interface**: `gridlife` also hosts nine PL/pgSQL functions (`claude_today`, `claude_flex`, `claude_payday`, `log_spend`, `log_income`, `log_transfer`, `checkin`, `add_task`, `set_task`) documented in [CLAUDE_INTERFACE.md](CLAUDE_INTERFACE.md). Each resolves the single user in `gridlife."User"`, computes dates in `UserSettings.timezone`, preserves API invariants (`completedAt` synced with `Task.status`, one `HabitLog` per `(habitId, completedDate)`, computed wallet balances), and returns compact null-stripped `jsonb` with 8-character ID prefixes. Keep `gridlife` **out** of Supabase Data API's "Exposed schemas"; the migration revokes `USAGE` on `gridlife` and `EXECUTE` on its functions from `PUBLIC`, `anon`, and `authenticated`.
 
 ## API (NestJS)
 
 - `api/src/main.ts` boots Nest. Vercel detects it and runs the whole app as one function (zero config). `api/vercel.json` only pins `regions: ["hnd1"]`.
 - `CORS_ORIGIN` is a comma-separated allowlist. Add `capacitor://localhost` (and `http://localhost` for Android) when the iOS app ships.
 - Every response is wrapped `{ data, timestamp }` by a global interceptor (`api/src/common`). All routes except `POST /auth/login` and `GET /health` need `Authorization: Bearer <jwt>`.
-- Modules: `auth`, `users`, `habits`, `habit-logs`, `tasks`, `wallets`, `transactions`, `planned-transactions`, `settings`. Swagger at `/api/docs` when running locally.
+- Modules: `auth`, `users`, `habits`, `habit-logs`, `tasks`, `checkins`, `wallets`, `transactions`, `planned-transactions`, `settings`. Swagger at `/api/docs` when running locally.
+- **Flex spending & half-months**: flex spending sums `Transaction` rows with `type = 'expense'`, `excludeFromFlex = false`, and no matching `PlannedOccurrence`. Half-months run from one payday in `UserSettings.paydays` (default `[15, "last"]`) through the day before the next (15th to `last - 1`, and `last` to the 14th). Immediate `expense` transactions allow amount `0` (for covered items logged with a note); incomes and transfers require `>= 0.01`.
+- **Open-loop tasks & daily check-ins**: `Task` tracks `status` (`todo | doing | done | dropped`, synced with `completedAt`), `kind` (`task | decision | waiting`), and `area`. Standalone `todo`/`doing` tasks dated before today appear in `GET /tasks/overdue` and stay actionable even when dates older than yesterday are otherwise read-only; `dropped` tasks remain in Postgres but are excluded from lists and calendar counts. `DailyCheckin` (`GET /checkins?date=`, `PUT /checkins/:date`) stores daily quantitative/reflection fields while deriving `spendingLogged` on read (`txCount > 0` or `"no spend"` in `notes`).
 
 ### Behaviors that happen on read
 
