@@ -160,7 +160,8 @@ export default function FinancePage() {
 
   const loadData = useCallback(async (options?: { silent?: boolean }) => {
     // With a cached copy on screen, refresh quietly instead of showing skeletons.
-    const showSkeleton = !options?.silent && !hasCachedFinanceData();
+    const hasCached = hasCachedFinanceData();
+    const showSkeleton = !options?.silent && !hasCached;
     if (showSkeleton) {
       setLoading(true);
     }
@@ -177,20 +178,22 @@ export default function FinancePage() {
       setEditingWallet((current) =>
         current ? w.find((wallet) => wallet.id === current.id) ?? null : null,
       );
-      if (w.length > 0 && !fromWalletId) setFromWalletId(w[0].id);
-      if (w.length > 1 && !toWalletId) setToWalletId(w[1].id);
+      if (w.length > 0) setFromWalletId((current) => current || w[0].id);
+      if (w.length > 1) setToWalletId((current) => current || w[1].id);
     } catch (error) {
-      setLoadError(
-        error instanceof ApiError
-          ? error.message
-          : "Failed to load finance data",
-      );
+      if (!options?.silent && !hasCached) {
+        setLoadError(
+          error instanceof ApiError
+            ? error.message
+            : "Failed to load finance data",
+        );
+      }
     } finally {
       if (showSkeleton) {
         setLoading(false);
       }
     }
-  }, [fromWalletId, toWalletId]);
+  }, []);
 
   const fromWallet = useMemo(
     () => wallets.find((wallet) => wallet.id === fromWalletId),

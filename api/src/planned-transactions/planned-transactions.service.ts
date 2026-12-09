@@ -648,39 +648,47 @@ export class PlannedTransactionsService {
   }
 
   private async getWalletBalances(userId: string) {
-    const rows = await this.prisma.$queryRaw<
-      Array<{
-        id: string;
-        currency: string;
-        balance: Prisma.Decimal;
-      }>
-    >`
-      SELECT
-        w.id,
-        w.currency,
-        COALESCE(incoming.total, 0) - COALESCE(outgoing.total, 0) AS balance
-      FROM "Wallet" w
-      LEFT JOIN (
-        SELECT "toWalletId" AS wallet_id, SUM(amount) AS total
-        FROM "Transaction"
-        WHERE "toWalletId" IS NOT NULL
-        GROUP BY "toWalletId"
-      ) incoming ON w.id = incoming.wallet_id
-      LEFT JOIN (
-        SELECT "fromWalletId" AS wallet_id, SUM(amount) AS total
-        FROM "Transaction"
-        WHERE "fromWalletId" IS NOT NULL
-        GROUP BY "fromWalletId"
-      ) outgoing ON w.id = outgoing.wallet_id
-      WHERE w."userId" = ${userId}
-      ORDER BY w."createdAt" ASC
-    `;
+    const [wallets, incomingGroups, outgoingGroups] = await Promise.all([
+      this.prisma.wallet.findMany({
+        where: { userId },
+        select: { id: true, currency: true },
+        orderBy: { createdAt: 'asc' },
+      }),
+      this.prisma.transaction.groupBy({
+        by: ['toWalletId'],
+        where: { userId, toWalletId: { not: null } },
+        _sum: { amount: true },
+      }),
+      this.prisma.transaction.groupBy({
+        by: ['fromWalletId'],
+        where: { userId, fromWalletId: { not: null } },
+        _sum: { amount: true },
+      }),
+    ]);
 
-    return rows.map((row) => ({
-      id: row.id,
-      currency: row.currency,
-      balance: row.balance.toString(),
-    }));
+    const zero = new Prisma.Decimal(0);
+    const incomingByWallet = new Map<string, Prisma.Decimal>();
+    for (const group of incomingGroups) {
+      if (group.toWalletId && group._sum.amount) {
+        incomingByWallet.set(group.toWalletId, group._sum.amount);
+      }
+    }
+    const outgoingByWallet = new Map<string, Prisma.Decimal>();
+    for (const group of outgoingGroups) {
+      if (group.fromWalletId && group._sum.amount) {
+        outgoingByWallet.set(group.fromWalletId, group._sum.amount);
+      }
+    }
+
+    return wallets.map((wallet) => {
+      const incoming = incomingByWallet.get(wallet.id) ?? zero;
+      const outgoing = outgoingByWallet.get(wallet.id) ?? zero;
+      return {
+        id: wallet.id,
+        currency: wallet.currency,
+        balance: incoming.minus(outgoing).toString(),
+      };
+    });
   }
 
   private readonly include = {
