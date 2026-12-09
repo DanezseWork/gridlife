@@ -71,12 +71,52 @@ async function request<T>(
   return json.data;
 }
 
+export const TRANSACTION_CATEGORIES = [
+  "food",
+  "transport",
+  "relationship",
+  "church",
+  "personal",
+  "treat",
+  "care",
+  "bills",
+  "savings",
+  "investment",
+  "income",
+  "other",
+] as const;
+
+export type TransactionCategory = (typeof TRANSACTION_CATEGORIES)[number];
+
+export const TASK_STATUSES = ["todo", "doing", "done", "dropped"] as const;
+export type TaskStatus = (typeof TASK_STATUSES)[number];
+
+export const TASK_KINDS = ["task", "decision", "waiting"] as const;
+export type TaskKind = (typeof TASK_KINDS)[number];
+
+export const TASK_AREAS = [
+  "church",
+  "career",
+  "money",
+  "relationship",
+  "personal",
+] as const;
+export type TaskArea = (typeof TASK_AREAS)[number];
+
+export type PaydayMarker = number | "last";
+
 export interface UserSettings {
   id: string;
   userId: string;
   baseColor: string;
   accentColor: string;
   currency: string;
+  timezone: string;
+  flexTargetPerHalf: string | null;
+  paydays: PaydayMarker[];
+  savingsFloor: string | null;
+  studySessionsPerWeek: number | null;
+  defaultSpendWallet: string | null;
 }
 
 export interface User {
@@ -141,6 +181,9 @@ export interface Task {
   title: string;
   details: string | null;
   date: string;
+  status: TaskStatus;
+  kind: TaskKind;
+  area: TaskArea | null;
   completed: boolean;
   sortOrder: number;
   habitId: string | null;
@@ -148,6 +191,24 @@ export interface Task {
   habit: TaskHabit | null;
   subtasks: Subtask[];
   createdAt: string;
+}
+
+export interface DailyCheckin {
+  id: string;
+  date: string;
+  bibleRecapDay: number | null;
+  runKm: string | null;
+  runSeconds: number | null;
+  studySession: string | null;
+  floorDay: boolean;
+  phoneOut: boolean;
+  notes: string | null;
+}
+
+export interface DailyCheckinResponse {
+  date: string;
+  checkin: DailyCheckin | null;
+  spendingLogged: boolean;
 }
 
 export interface AvailableHabit {
@@ -182,6 +243,8 @@ export interface Transaction {
   toWalletId: string | null;
   amount: string;
   type: "income" | "expense" | "transfer";
+  category: TransactionCategory;
+  excludeFromFlex: boolean;
   note: string | null;
   date: string;
   createdAt: string;
@@ -245,10 +308,13 @@ export interface NetworkProjectionPoint {
 }
 
 export const apiPaths = {
+  me: "/me",
   habits: "/habits",
   tasks: (date: string) => `/tasks?date=${encodeURIComponent(date)}`,
+  overdueTasks: "/tasks/overdue",
   taskCalendar: (month: string) =>
     `/tasks/calendar?month=${encodeURIComponent(month)}`,
+  checkin: (date: string) => `/checkins?date=${encodeURIComponent(date)}`,
   wallets: "/wallets",
   transactions: "/transactions",
   plannedQueue: "/planned-transactions/queue",
@@ -261,7 +327,7 @@ export const api = {
       body: JSON.stringify({ email, password }),
     }),
 
-  getMe: () => request<User>("/me"),
+  getMe: () => request<User>(apiPaths.me),
 
   getHabits: () => request<Habit[]>(apiPaths.habits),
 
@@ -340,10 +406,18 @@ export const api = {
 
   getTasks: (date: string) => request<Task[]>(apiPaths.tasks(date)),
 
+  getOverdueTasks: () => request<Task[]>(apiPaths.overdueTasks),
+
   getTaskCalendar: (month: string) =>
     request<TaskCalendarDay[]>(apiPaths.taskCalendar(month)),
 
-  createTask: (data: { title: string; details?: string; date: string }) =>
+  createTask: (data: {
+    title: string;
+    details?: string;
+    date: string;
+    kind?: TaskKind;
+    area?: TaskArea | null;
+  }) =>
     request<Task>("/tasks", {
       method: "POST",
       body: JSON.stringify(data),
@@ -362,7 +436,14 @@ export const api = {
 
   updateTask: (
     taskId: string,
-    data: { title?: string; details?: string },
+    data: {
+      title?: string;
+      details?: string;
+      status?: TaskStatus;
+      kind?: TaskKind;
+      area?: TaskArea | null;
+      dropReason?: string;
+    },
   ) =>
     request<Task>(`/tasks/${taskId}`, {
       method: "PATCH",
@@ -417,6 +498,26 @@ export const api = {
       body: JSON.stringify({ title }),
     }),
 
+  getCheckin: (date: string) =>
+    request<DailyCheckinResponse>(apiPaths.checkin(date)),
+
+  saveCheckin: (
+    date: string,
+    data: {
+      bibleRecapDay?: number | null;
+      runKm?: number | null;
+      runSeconds?: number | null;
+      studySession?: string | null;
+      floorDay?: boolean;
+      phoneOut?: boolean;
+      notes?: string | null;
+    },
+  ) =>
+    request<DailyCheckinResponse>(`/checkins/${encodeURIComponent(date)}`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+    }),
+
   getWallets: () => request<Wallet[]>(apiPaths.wallets),
 
   createWallet: (data: {
@@ -456,6 +557,8 @@ export const api = {
     type: "income" | "expense" | "transfer";
     amount: number;
     date: string;
+    category?: TransactionCategory;
+    excludeFromFlex?: boolean;
     note?: string;
     fromWalletId?: string;
     toWalletId?: string;
@@ -524,6 +627,12 @@ export const api = {
     baseColor?: string;
     accentColor?: string;
     currency?: string;
+    timezone?: string;
+    flexTargetPerHalf?: number | null;
+    paydays?: PaydayMarker[];
+    savingsFloor?: number | null;
+    studySessionsPerWeek?: number | null;
+    defaultSpendWallet?: string | null;
   }) =>
     request<UserSettings>("/settings", {
       method: "PATCH",

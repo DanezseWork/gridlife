@@ -419,6 +419,12 @@ export class PlannedTransactionsService {
             userId,
             type: rule.type,
             amount: rule.amount,
+            category:
+              rule.type === 'expense'
+                ? 'bills'
+                : rule.type === 'income'
+                  ? 'income'
+                  : 'other',
             date: dueDateValue,
             note: rule.note,
             fromWalletId: rule.fromWalletId,

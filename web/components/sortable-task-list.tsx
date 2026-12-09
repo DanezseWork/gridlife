@@ -18,7 +18,16 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { TaskListItem } from "@/components/task-list-item";
-import type { Task } from "@/lib/api";
+import type { Task, TaskArea, TaskKind, TaskStatus } from "@/lib/api";
+
+type TaskUpdatePayload = {
+  title: string;
+  details?: string;
+  status?: TaskStatus;
+  kind?: TaskKind;
+  area?: TaskArea | null;
+  dropReason?: string;
+};
 
 interface SortableTaskListProps {
   tasks: Task[];
@@ -29,7 +38,7 @@ interface SortableTaskListProps {
   allowHabitUntrack?: boolean;
   onUpdate?: (
     taskId: string,
-    data: { title: string; details?: string },
+    data: TaskUpdatePayload,
   ) => Promise<void>;
   onCreateSubtask?: (taskId: string, title: string) => Promise<void>;
   onToggleSubtask?: (taskId: string, subtaskId: string) => Promise<void>;
@@ -54,7 +63,7 @@ interface SortableTaskListItemProps {
   allowHabitUntrack?: boolean;
   onUpdate?: (
     taskId: string,
-    data: { title: string; details?: string },
+    data: TaskUpdatePayload,
   ) => Promise<void>;
   onCreateSubtask?: (taskId: string, title: string) => Promise<void>;
   onToggleSubtask?: (taskId: string, subtaskId: string) => Promise<void>;

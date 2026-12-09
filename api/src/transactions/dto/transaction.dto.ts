@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  IsBoolean,
   IsIn,
   IsNumber,
   IsOptional,
@@ -7,6 +8,23 @@ import {
   Min,
   ValidateIf,
 } from 'class-validator';
+
+export const TRANSACTION_CATEGORIES = [
+  'food',
+  'transport',
+  'relationship',
+  'church',
+  'personal',
+  'treat',
+  'care',
+  'bills',
+  'savings',
+  'investment',
+  'income',
+  'other',
+] as const;
+
+export type TransactionCategory = (typeof TRANSACTION_CATEGORIES)[number];
 
 export class CreateTransactionDto {
   @ApiProperty({
@@ -16,8 +34,10 @@ export class CreateTransactionDto {
   @IsIn(['income', 'expense', 'transfer'])
   type: 'income' | 'expense' | 'transfer';
 
-  @ApiProperty({ minimum: 0.01, example: 42.5 })
+  @ApiProperty({ minimum: 0, example: 42.5 })
   @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @ValidateIf((o: CreateTransactionDto) => o.type !== 'expense')
   @Min(0.01)
   amount: number;
 
@@ -27,6 +47,23 @@ export class CreateTransactionDto {
   })
   @IsString()
   date: string;
+
+  @ApiPropertyOptional({
+    enum: TRANSACTION_CATEGORIES,
+    example: 'food',
+  })
+  @IsOptional()
+  @IsString()
+  @IsIn(TRANSACTION_CATEGORIES)
+  category?: TransactionCategory;
+
+  @ApiPropertyOptional({
+    description: 'Exclude one-off expense from half-month flex pool',
+    default: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  excludeFromFlex?: boolean;
 
   @ApiPropertyOptional({ example: 'Coffee' })
   @IsOptional()

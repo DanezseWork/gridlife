@@ -190,6 +190,7 @@ function createHabitCompleter(profile: HabitCompletionProfile) {
 }
 
 async function deleteDemoUser(userId: string) {
+  await prisma.dailyCheckin.deleteMany({ where: { userId } });
   await prisma.subtask.deleteMany({ where: { task: { userId } } });
   await prisma.task.deleteMany({ where: { userId } });
   await prisma.plannedOccurrence.deleteMany({
@@ -673,6 +674,7 @@ async function main() {
         details: 'Send deck link and Q2 roadmap summary.',
         date: parseDateKey(todayKey),
         sortOrder: 1,
+        status: 'done',
         completedAt: new Date(),
       },
       {
@@ -687,6 +689,7 @@ async function main() {
         title: 'Submit expense report',
         date: parseDateKey(yesterdayKey),
         sortOrder: 0,
+        status: 'done',
         completedAt: new Date(),
       },
       {
@@ -694,6 +697,7 @@ async function main() {
         title: 'Pack gym bag for Friday session',
         date: parseDateKey(yesterdayKey),
         sortOrder: 1,
+        status: 'done',
         completedAt: new Date(),
       },
       {
@@ -723,6 +727,7 @@ async function main() {
         details: 'Topic: building a personal dashboard with Next.js.',
         date: parseDateKey(dateKey(addDays(today, -3))),
         sortOrder: 0,
+        status: 'done',
         completedAt: new Date(),
       },
       {
@@ -730,6 +735,7 @@ async function main() {
         title: 'Schedule dentist appointment',
         date: parseDateKey(dateKey(addDays(today, -5))),
         sortOrder: 0,
+        status: 'done',
         completedAt: new Date(),
       },
       {

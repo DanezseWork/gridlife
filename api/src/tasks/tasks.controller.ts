@@ -43,6 +43,16 @@ export class TasksController {
     return this.tasksService.findForDate(user.id, query.date);
   }
 
+  @Get('overdue')
+  @ApiOperation({ summary: 'List open standalone overdue tasks' })
+  @ApiWrappedOkResponse('Overdue tasks', {
+    type: 'array',
+    items: { type: 'object' },
+  })
+  findOverdue(@CurrentUser() user: AuthUser) {
+    return this.tasksService.findOverdue(user.id);
+  }
+
   @Get('available-habits')
   @ApiOperation({ summary: 'List tracked habits that can be added to a date' })
   @ApiWrappedOkResponse('Available habits for the date', {
@@ -115,14 +125,19 @@ export class TasksController {
   }
 
   @Post(':id/untrack')
-  @ApiOperation({ summary: 'Remove a habit from a day without pausing tracking' })
-  @ApiWrappedOkResponse('Habit untracked for the day', { type: 'null', nullable: true })
+  @ApiOperation({
+    summary: 'Remove a habit from a day without pausing tracking',
+  })
+  @ApiWrappedOkResponse('Habit untracked for the day', {
+    type: 'null',
+    nullable: true,
+  })
   untrackHabit(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     return this.tasksService.untrackHabit(user.id, id);
   }
 
   @Post(':id/transfer-to-today')
-  @ApiOperation({ summary: 'Move a yesterday task to today' })
+  @ApiOperation({ summary: 'Move a past incomplete task to today' })
   @ApiWrappedOkResponse('Transferred task')
   transferToToday(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     return this.tasksService.transferToToday(user.id, id);

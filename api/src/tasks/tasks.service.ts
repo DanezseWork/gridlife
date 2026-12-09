@@ -24,6 +24,9 @@ import { HabitLogsService } from '../habit-logs/habit-logs.service';
 import {
   CreateTaskDto,
   CreateSubtaskDto,
+  type TaskArea,
+  type TaskKind,
+  type TaskStatus,
   UpdateSubtaskDto,
   UpdateTaskDto,
 } from './dto/task.dto';
@@ -41,6 +44,9 @@ type TaskWithHabit = {
   title: string;
   details: string | null;
   date: Date;
+  status: string;
+  kind: string;
+  area: string | null;
   completedAt: Date | null;
   habitId: string | null;
   manuallyAdded: boolean;
@@ -56,7 +62,7 @@ type TaskWithHabit = {
     frequency: string;
     scheduleDays: unknown;
     createdAt: Date;
-    logs: { count: number }[];
+    logs: { completedDate: Date; count: number }[];
   } | null;
 };
 
@@ -75,27 +81,54 @@ export class TasksService {
     );
   }
 
+  async findOverdue(userId: string) {
+    const today = parseDateKey(todayDateKey());
+    const tasks = await this.prisma.task.findMany({
+      where: {
+        userId,
+        habitId: null,
+        status: { in: ['todo', 'doing'] },
+        date: { lt: today },
+      },
+      orderBy: [{ date: 'asc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }],
+      include: {
+        subtasks: { orderBy: { sortOrder: 'asc' } },
+        habit: { include: { logs: true } },
+      },
+    });
+
+    return tasks.map((task) =>
+      this.toTaskResponse(task, formatDateKeyUtc(task.date)),
+    );
+  }
+
   async transferToToday(userId: string, taskId: string) {
     const task = await this.ensureStandaloneTask(userId, taskId);
     const dateKey = formatDateKeyUtc(task.date);
+    const todayKey = todayDateKey();
 
-    if (dateKey !== yesterdayDateKey()) {
+    if (dateKey >= todayKey) {
       throw new BadRequestException(
-        'Only yesterday tasks can be transferred to today',
+        'Only past tasks can be transferred to today',
       );
     }
 
-    if (task.completedAt) {
-      throw new BadRequestException('Completed tasks cannot be transferred');
+    if (
+      task.completedAt ||
+      task.status === 'done' ||
+      task.status === 'dropped'
+    ) {
+      throw new BadRequestException(
+        'Completed or dropped tasks cannot be transferred',
+      );
     }
 
-    const todayKey = todayDateKey();
     const todayDate = parseDateKey(todayKey);
     const sortOrder = await this.nextSortOrder(userId, todayDate);
 
     const updated = await this.prisma.task.update({
       where: { id: task.id },
-      data: { date: todayDate, sortOrder },
+      data: { date: todayDate, sortOrder, completedAt: null },
       include: {
         subtasks: { orderBy: { sortOrder: 'asc' } },
         habit: { include: { logs: true } },
@@ -202,6 +235,7 @@ export class TasksService {
       where: {
         userId,
         habitId: null,
+        status: { not: 'dropped' },
         date: { gte: start, lte: end },
       },
     });
@@ -403,6 +437,9 @@ export class TasksService {
         title: dto.title.trim(),
         details: dto.details?.trim() || null,
         date,
+        status: 'todo',
+        kind: dto.kind ?? 'task',
+        area: dto.area ?? null,
         habitId: null,
         sortOrder,
       },
@@ -417,16 +454,42 @@ export class TasksService {
 
   async update(userId: string, taskId: string, dto: UpdateTaskDto) {
     const task = await this.ensureStandaloneTask(userId, taskId);
-    this.assertDateEditable(formatDateKeyUtc(task.date));
-    this.assertTaskNotCompleted(task);
+    const dateKey = formatDateKeyUtc(task.date);
+    const isOpenTask = task.status === 'todo' || task.status === 'doing';
+
+    if (!isOpenTask) {
+      this.assertDateEditable(dateKey);
+      if (dto.status === undefined) {
+        this.assertTaskNotCompleted(task);
+      }
+    }
+
+    let nextDetails: string | null | undefined =
+      dto.details !== undefined ? dto.details.trim() || null : undefined;
+    const dropReason = dto.dropReason?.trim();
+    if (dropReason) {
+      const baseDetails =
+        nextDetails !== undefined ? nextDetails : task.details;
+      nextDetails = baseDetails ? `${baseDetails}\n${dropReason}` : dropReason;
+    }
+
+    const statusUpdate =
+      dto.status !== undefined
+        ? {
+            status: dto.status,
+            completedAt:
+              dto.status === 'done' ? (task.completedAt ?? new Date()) : null,
+          }
+        : {};
 
     const updated = await this.prisma.task.update({
       where: { id: task.id },
       data: {
         ...(dto.title !== undefined && { title: dto.title.trim() }),
-        ...(dto.details !== undefined && {
-          details: dto.details.trim() || null,
-        }),
+        ...(nextDetails !== undefined && { details: nextDetails }),
+        ...(dto.kind !== undefined && { kind: dto.kind }),
+        ...(dto.area !== undefined && { area: dto.area }),
+        ...statusUpdate,
       },
       include: {
         subtasks: { orderBy: { sortOrder: 'asc' } },
@@ -547,7 +610,7 @@ export class TasksService {
     if (task.completedAt) {
       await this.prisma.task.update({
         where: { id: task.id },
-        data: { completedAt: null },
+        data: { completedAt: null, status: 'todo' },
       });
     }
 
@@ -583,13 +646,13 @@ export class TasksService {
       if (allComplete && !task.completedAt) {
         await this.prisma.task.update({
           where: { id: task.id },
-          data: { completedAt: new Date() },
+          data: { completedAt: new Date(), status: 'done' },
         });
       }
     } else if (task.completedAt) {
       await this.prisma.task.update({
         where: { id: task.id },
-        data: { completedAt: null },
+        data: { completedAt: null, status: 'todo' },
       });
     }
 
@@ -670,9 +733,9 @@ export class TasksService {
     }
 
     const dateKey = formatDateKeyUtc(task.date);
-    this.assertDateEditable(dateKey);
 
     if (task.habitId && task.habit) {
+      this.assertDateEditable(dateKey);
       if (!isLoggableHabitDateKey(dateKey)) {
         throw new BadRequestException(
           'Habit tasks can only be toggled for today or yesterday',
@@ -696,6 +759,13 @@ export class TasksService {
       return this.toTaskResponse(refreshed, dateKey);
     }
 
+    const isOpenOverdue =
+      dateKey < yesterdayDateKey() &&
+      (task.status === 'todo' || task.status === 'doing');
+    if (!isOpenOverdue) {
+      this.assertDateEditable(dateKey);
+    }
+
     if (!task.completedAt && task.subtasks.length > 0) {
       const allSubtasksComplete = task.subtasks.every(
         (subtask) => subtask.completedAt !== null,
@@ -707,10 +777,12 @@ export class TasksService {
       }
     }
 
+    const completing = !task.completedAt;
     const updated = await this.prisma.task.update({
       where: { id: taskId },
       data: {
-        completedAt: task.completedAt ? null : new Date(),
+        completedAt: completing ? new Date() : null,
+        status: completing ? 'done' : 'todo',
       },
       include: {
         subtasks: { orderBy: { sortOrder: 'asc' } },
@@ -753,6 +825,7 @@ export class TasksService {
           title: true,
           details: true,
           sortOrder: true,
+          status: true,
           completedAt: true,
           manuallyAdded: true,
         },
@@ -798,14 +871,17 @@ export class TasksService {
           details,
           date,
           sortOrder: habit.sortOrder,
+          status: completed ? 'done' : 'todo',
           completedAt: completed ? new Date() : null,
         });
         continue;
       }
 
+      const expectedStatus = completed ? 'done' : 'todo';
       const needsUpdate =
         existing.title !== habit.name ||
         existing.details !== details ||
+        existing.status !== expectedStatus ||
         completed !== (existing.completedAt !== null) ||
         (!completed && existing.sortOrder !== habit.sortOrder);
 
@@ -815,6 +891,7 @@ export class TasksService {
           data: {
             title: habit.name,
             details,
+            status: expectedStatus,
             completedAt: completed
               ? (existing.completedAt ?? new Date())
               : null,
@@ -849,7 +926,7 @@ export class TasksService {
   private async findTasksForDate(userId: string, dateKey: string) {
     const date = parseDateKey(dateKey);
     return this.prisma.task.findMany({
-      where: { userId, date },
+      where: { userId, date, status: { not: 'dropped' } },
       include: {
         subtasks: { orderBy: { sortOrder: 'asc' } },
         habit: {
@@ -896,11 +973,18 @@ export class TasksService {
       )
       .map((subtask) => this.toSubtaskResponse(subtask));
 
+    const status: TaskStatus = completed
+      ? 'done'
+      : (task.status as TaskStatus) || 'todo';
+
     return {
       id: task.id,
       title: task.title,
       details: task.details,
       date: dateKey,
+      status,
+      kind: (task.kind as TaskKind) || 'task',
+      area: (task.area as TaskArea | null) ?? null,
       completed,
       sortOrder: task.sortOrder,
       habitId: task.habitId,
@@ -950,7 +1034,7 @@ export class TasksService {
     if (!task.habit) return task.completedAt !== null;
 
     const log = task.habit.logs.find(
-      (entry) => formatDateKeyUtc(task.date) === dateKey,
+      (entry) => formatDateKeyUtc(entry.completedDate) === dateKey,
     );
 
     return log ? log.count >= task.habit.targetCount : false;

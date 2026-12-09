@@ -6,6 +6,14 @@ Constraint behind most of these: **free tools only** (free Apple ID, Vercel Hobb
 
 ---
 
+### D13. Gridlife replaces Notion as single source of truth; Claude uses a compact Postgres SQL interface (Dec 9, 2026)
+
+Supersedes [D11](#d11-notion-stays-the-source-of-truth-gridlife-data-was-a-one-time-import-dec-9-2026). Gridlife now replaces the owner's Notion Money Log, Tasks, and Daily Check-in:
+- **Money & flex budgeting**: `Transaction` adds `category` (fixed 12-item list), `excludeFromFlex`, and `0`-amount expenses (covered items logged with a note). Half-month flex spending counts `type = 'expense'` rows with `excludeFromFlex = false` and no `PlannedOccurrence`. Budget parameters (`timezone`, `flexTargetPerHalf`, `paydays`, `savingsFloor`, `studySessionsPerWeek`, `defaultSpendWallet`) live as data on `UserSettings`, never hardcoded.
+- **Open-loop & overdue tasks**: `Task` adds `status` (`todo | doing | done | dropped`, synced with `completedAt`), `kind` (`task | decision | waiting`), and `area`. Standalone `todo`/`doing` tasks before today stay actionable in an Overdue section (Done, Move to today, or Drop with a one-line reason saved to `details`); dropped tasks stay in Postgres but are hidden from lists.
+- **Daily check-in**: `DailyCheckin` (`unique (userId, date)`) stores only non-habit metrics (Bible Recap day, run km/seconds, study session label, floor day, phone out, notes). Yes/no daily habits stay in `HabitLog`; "spending logged" is derived from transactions or `"no spend"` in notes.
+- **Claude SQL interface**: because the owner's Claude assistant connects directly to Supabase via raw SQL and must minimize token usage, nine PL/pgSQL functions in `gridlife` ([CLAUDE_INTERFACE.md](CLAUDE_INTERFACE.md)) handle each daily/payday read or write in one SQL call returning null-stripped `jsonb` with 8-character ID prefixes and an inline updated `flex` block. Schema `gridlife` remains unexposed to the Supabase Data API, with `USAGE` and `EXECUTE` revoked from `PUBLIC`, `anon`, and `authenticated`.
+
 ### D12. Dark and light mode only; clean minimal UI across all tabs (Dec 9, 2026)
 
 Global accent color presets/custom hex theming and cyberpunk card effects (holo-grid hover, HUD corner brackets, neon glows, glitch logo, scanlines, split-colored headers) made the app too visually noisy and broke contrast in light mode. The app now offers only **Dark** and **Light** mode (`UserSettings.baseColor` `#000000` / `#ffffff` for backwards-compatible persistence, no DB migration needed). Individual habit and wallet colors are kept for contribution grids and icon badges, automatically darkened when needed in light mode so text and icons stay legible on white cards.
