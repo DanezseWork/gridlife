@@ -99,9 +99,9 @@ export function CurrencyPicker({
         <ul
           role="listbox"
           aria-labelledby="finance-currency-label"
-          className="absolute top-[calc(100%+0.375rem)] right-0 z-50 max-h-60 w-full min-w-[13rem] overflow-y-auto rounded-lg border p-1 shadow-lg"
+          className="absolute top-[calc(100%+0.375rem)] right-0 z-50 max-h-60 w-full min-w-[13rem] overflow-y-auto rounded-xl border p-1 shadow-xl"
           style={{
-            background: "var(--color-base)",
+            background: "var(--color-popover)",
             color: "var(--color-inverse)",
             borderColor: "var(--color-border)",
           }}
@@ -115,10 +115,10 @@ export function CurrencyPicker({
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => handleSelect(currency.code)}
                   className={cn(
-                    "flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-sm transition-colors",
+                    "flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm transition-colors",
                     isSelected
-                      ? "chip-active"
-                      : "hover:bg-[var(--color-accent-surface)]",
+                      ? "bg-[var(--color-accent-surface)] font-medium"
+                      : "hover:bg-[var(--color-surface-subtle)]",
                   )}
                 >
                   <span className="truncate">

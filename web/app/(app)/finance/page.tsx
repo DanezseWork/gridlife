@@ -24,11 +24,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SelectPicker } from "@/components/select-picker";
 import { api, ApiError, apiPaths, peekCached, type PlannedQueueItem, type Transaction, type Wallet } from "@/lib/api";
+import { getReadableItemColor } from "@/lib/color-utils";
 import { formatMoney, resolveCurrency } from "@/lib/currencies";
 import { getTodayKey, getTomorrowKey, parseDateKey } from "@/lib/dates";
 import { nextHabitColor } from "@/lib/habit-colors";
 import { getWalletIconComponent } from "@/lib/wallet-icons";
 import { cn } from "@/lib/utils";
+import { useThemeStore } from "@/store/theme";
 
 function formatTodayLabel(): string {
   const date = parseDateKey(getTodayKey());
@@ -48,11 +50,16 @@ function WalletGrid({
   onAddWallet: () => void;
   onEditWallet: (wallet: Wallet) => void;
 }) {
+  const mode = useThemeStore((state) => state.mode);
+
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-1 xl:grid-cols-2">
       {wallets.map((wallet) => {
         const Icon = getWalletIconComponent(wallet.icon);
         const walletCurrency = resolveCurrency(wallet.currency);
+        const displayColor = getReadableItemColor(wallet.color, mode);
+        const isNegative = Number(wallet.balance) < 0;
+
         return (
           <button
             key={wallet.id}
@@ -60,27 +67,28 @@ function WalletGrid({
             onClick={() => onEditWallet(wallet)}
             className="group text-left transition-transform active:scale-[0.99]"
           >
-            <HoloCard
-              className="wallet-hud-border min-h-[120px] min-w-0 transition-shadow group-hover:shadow-[0_0_16px_var(--color-accent-glow)]"
-              style={{ "--wallet-color": wallet.color } as React.CSSProperties}
-            >
-              <div className="space-y-2">
-                <div className="flex items-center gap-2">
+            <HoloCard className="min-h-[120px] min-w-0 transition-colors group-hover:border-[color-mix(in_srgb,var(--color-inverse)_24%,transparent)]">
+              <div className="space-y-2.5">
+                <div className="flex items-center gap-2.5">
                   <div
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
                     style={{
-                      background: `color-mix(in srgb, ${wallet.color} 18%, var(--color-base))`,
+                      background: `color-mix(in srgb, ${displayColor} 15%, transparent)`,
                     }}
                   >
-                    <Icon className="h-4 w-4" style={{ color: wallet.color }} />
+                    <Icon className="h-4 w-4" style={{ color: displayColor }} />
                   </div>
-                  <span className="min-w-0 break-words text-sm leading-snug opacity-70 sm:text-base">
+                  <span className="min-w-0 break-words text-sm font-medium leading-snug opacity-80 sm:text-base">
                     {wallet.name}
                   </span>
                 </div>
                 <p
                   className="font-data text-xl font-bold tabular-nums sm:text-2xl"
-                  style={{ color: wallet.color }}
+                  style={{
+                    color: isNegative
+                      ? "var(--color-expense)"
+                      : "var(--color-inverse)",
+                  }}
                 >
                   {formatMoney(wallet.balance, walletCurrency)}
                 </p>
@@ -93,9 +101,12 @@ function WalletGrid({
       <button
         type="button"
         onClick={onAddWallet}
-        className="btn-accent-outline group flex min-h-[120px] flex-col items-center justify-center gap-2 rounded-lg transition-all hover:shadow-[0_0_16px_var(--color-accent-glow)] sm:min-h-[140px]"
+        className="btn-accent-ghost group flex min-h-[120px] flex-col items-center justify-center gap-2 rounded-2xl transition-colors sm:min-h-[140px]"
       >
-        <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--color-accent-surface)] transition-transform group-hover:scale-105">
+        <span
+          className="flex h-10 w-10 items-center justify-center rounded-full transition-transform group-hover:scale-105"
+          style={{ background: "var(--color-accent-surface)" }}
+        >
           <Plus className="h-5 w-5" strokeWidth={2.5} />
         </span>
         <span className="text-sm font-medium sm:text-base">Add Wallet</span>
@@ -357,8 +368,7 @@ export default function FinancePage() {
 
           <div className="min-w-0 flex-1 text-center">
             <h1 className="text-xl font-bold tracking-tight sm:text-2xl">
-              <span style={{ color: "var(--color-inverse)" }}>Fin</span>
-              <span style={{ color: "var(--color-accent)" }}>ance</span>
+              Finance
             </h1>
             <p className="mt-0.5 text-xs opacity-50 sm:text-sm">
               {formatTodayLabel()}
@@ -376,16 +386,13 @@ export default function FinancePage() {
         </header>
 
         {loadError ? (
-          <div
-            className="rounded-2xl p-8 text-center"
-            style={{
-              background:
-                "color-mix(in srgb, var(--color-inverse) 8%, var(--color-base))",
-              border:
-                "1px solid color-mix(in srgb, var(--color-inverse) 10%, transparent)",
-            }}
-          >
-            <p className="text-sm text-[#ff3366] sm:text-base">{loadError}</p>
+          <div className="app-card rounded-2xl p-8 text-center">
+            <p
+              className="text-sm sm:text-base"
+              style={{ color: "var(--color-expense)" }}
+            >
+              {loadError}
+            </p>
             <Button
               type="button"
               variant="outline"
@@ -470,10 +477,10 @@ export default function FinancePage() {
                     type="button"
                     onClick={() => setTxTiming(value)}
                     className={cn(
-                      "min-h-11 flex-1 rounded-md border px-2 py-2 text-xs transition-colors sm:min-w-24 sm:text-sm",
+                      "min-h-11 flex-1 rounded-lg border px-2 py-2 text-xs transition-colors sm:min-w-24 sm:text-sm",
                       txTiming === value
                         ? "chip-active"
-                        : "border-[var(--color-border)] opacity-70 hover:border-[var(--color-accent)] hover:text-[var(--color-accent)]",
+                        : "border-[var(--color-border)] opacity-70 hover:bg-[var(--color-surface-subtle)] hover:opacity-100",
                     )}
                   >
                     {label}
@@ -488,10 +495,10 @@ export default function FinancePage() {
                     type="button"
                     onClick={() => setTxType(t)}
                     className={cn(
-                      "min-h-11 flex-1 rounded-md border px-2 py-2 text-xs capitalize transition-colors sm:text-sm",
+                      "min-h-11 flex-1 rounded-lg border px-2 py-2 text-xs capitalize transition-colors sm:text-sm",
                       txType === t
                         ? "chip-active"
-                        : "border-[var(--color-border)] opacity-70 hover:border-[var(--color-accent)] hover:text-[var(--color-accent)]",
+                        : "border-[var(--color-border)] opacity-70 hover:bg-[var(--color-surface-subtle)] hover:opacity-100",
                     )}
                   >
                     {t}
@@ -545,14 +552,14 @@ export default function FinancePage() {
               </div>
 
               {txType === "transfer" && transferTargets.length === 0 && (
-                <p className="text-xs text-[#ff3366]">
+                <p className="text-xs text-[var(--color-expense)]">
                   No other wallets share {fromCurrency}. Add another {fromCurrency}{" "}
                   wallet to transfer.
                 </p>
               )}
 
               {txType === "expense" && txTiming === "now" && expenseExceedsBalance && (
-                <p className="text-xs text-[#ff3366]">
+                <p className="text-xs text-[var(--color-expense)]">
                   This expense exceeds the wallet balance. You&apos;ll be asked to
                   confirm before creating it.
                 </p>
@@ -611,19 +618,19 @@ export default function FinancePage() {
               )}
 
               {isFutureDate && (
-                <p className="text-xs text-[#ff3366]">
+                <p className="text-xs text-[var(--color-expense)]">
                   Immediate transactions cannot be dated in the future.
                 </p>
               )}
 
               {invalidScheduledDate && (
-                <p className="text-xs text-[#ff3366]">
+                <p className="text-xs text-[var(--color-expense)]">
                   Scheduled transactions must use a future date.
                 </p>
               )}
 
               {invalidRecurringSchedule && (
-                <p className="text-xs text-[#ff3366]">
+                <p className="text-xs text-[var(--color-expense)]">
                   Select at least one day or date for this recurring plan.
                 </p>
               )}
@@ -654,7 +661,7 @@ export default function FinancePage() {
             <div className="space-y-4">
               <p className="text-sm opacity-70">
                 This expense will put{" "}
-                <span className="font-medium text-[var(--color-text)]">
+                <span className="font-medium text-[var(--color-inverse)]">
                   {fromWallet?.name}
                 </span>{" "}
                 into a negative balance.
@@ -668,13 +675,13 @@ export default function FinancePage() {
                 </div>
                 <div className="flex justify-between gap-4">
                   <span className="opacity-60">Expense</span>
-                  <span className="font-data tabular-nums text-[#ff3366]">
+                  <span className="font-data tabular-nums text-[var(--color-expense)]">
                     −{formatMoney(parsedAmount, fromCurrency)}
                   </span>
                 </div>
                 <div className="flex justify-between gap-4 border-t border-[var(--color-border)] pt-2">
                   <span className="opacity-60">New balance</span>
-                  <span className="font-data tabular-nums text-[#ff3366]">
+                  <span className="font-data tabular-nums text-[var(--color-expense)]">
                     {formatMoney(projectedBalance, fromCurrency)}
                   </span>
                 </div>

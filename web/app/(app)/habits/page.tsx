@@ -194,8 +194,7 @@ export default function HabitsPage() {
 
           <div className="min-w-0 flex-1 text-center">
             <h1 className="text-xl font-bold tracking-tight sm:text-2xl">
-              <span style={{ color: "var(--color-inverse)" }}>Hab</span>
-              <span style={{ color: "var(--color-accent)" }}>its</span>
+              Habits
             </h1>
             {!loading && habits.length > 0 && (
               <p className="mt-0.5 text-xs opacity-50 sm:text-sm">
@@ -222,15 +221,7 @@ export default function HabitsPage() {
             <ScanlineSkeleton className="h-36 rounded-2xl sm:h-40" />
           </div>
         ) : habits.length === 0 ? (
-          <div
-            className="rounded-2xl p-8 text-center"
-            style={{
-              background:
-                "color-mix(in srgb, var(--color-inverse) 8%, var(--color-base))",
-              border:
-                "1px solid color-mix(in srgb, var(--color-inverse) 10%, transparent)",
-            }}
-          >
+          <div className="app-card rounded-2xl p-8 text-center">
             <p className="text-sm opacity-60 sm:text-base">
               No habits yet. Tap + to add one.
             </p>

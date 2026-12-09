@@ -7,6 +7,7 @@ What is done, what is next, and known gaps. Ask the owner before starting anythi
 - Hosting on Supabase (schema `gridlife`) + two Vercel projects. Live at https://gridlife-rho.vercel.app (web) and https://gridlife-api.vercel.app (API).
 - One-time import of the owner's wallets, recurring bills, habits and open tasks from Notion and Google Calendar (see [DECISIONS.md](DECISIONS.md#d11-notion-stays-the-source-of-truth-gridlife-data-was-a-one-time-import-dec-9-2026)).
 - Faster tab loading: API in Tokyo, diff-based habit-task sync, client cache + prefetch.
+- Simplified theming to Dark and Light mode only, unified clean minimal cards across all tabs, and fixed light-mode surfaces and contrast (see [DECISIONS.md](DECISIONS.md#d12-dark-and-light-mode-only-clean-minimal-ui-across-all-tabs-dec-9-2026)).
 
 ## Next
 

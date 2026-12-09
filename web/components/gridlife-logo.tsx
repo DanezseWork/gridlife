@@ -4,10 +4,10 @@ export function GridlifeLogo({ className }: { className?: string }) {
   return (
     <h1
       className={cn(
-        "glitch-logo text-3xl font-bold tracking-widest uppercase",
+        "text-3xl font-bold tracking-widest uppercase",
         className,
       )}
-      style={{ color: "var(--color-accent)" }}
+      style={{ color: "var(--color-inverse)" }}
     >
       Gridlife
     </h1>

@@ -5,10 +5,12 @@ import { Check, GripVertical, Pencil, Plus } from "lucide-react";
 import { HabitFrequencyBadge } from "@/components/habit-frequency-badge";
 import { ToggleSwitch } from "@/components/toggle-switch";
 import type { Habit } from "@/lib/api";
+import { getOnAccentColor, getReadableItemColor } from "@/lib/color-utils";
 import { getTodayKey } from "@/lib/dates";
 import { getHabitIconComponent } from "@/lib/habit-icons";
 import { getCellBackground, getDayProgress, getManualCellOutline, getSkippedCellBackground } from "@/lib/habit-progress";
 import { cn } from "@/lib/utils";
+import { useThemeStore } from "@/store/theme";
 
 interface HabitCardProps {
   habit: Habit;
@@ -33,6 +35,9 @@ export function HabitCard({
   dragHandleProps,
   isDragging = false,
 }: HabitCardProps) {
+  const mode = useThemeStore((state) => state.mode);
+  const displayColor = getReadableItemColor(habit.color, mode);
+  const onDisplayColor = getOnAccentColor(displayColor);
   const todayKey = getTodayKey();
   const Icon = getHabitIconComponent(habit.icon);
   const todayProgress = getDayProgress(habit, todayKey);
@@ -97,11 +102,11 @@ export function HabitCard({
 
   return (
     <article
-      className={cn("rounded-2xl p-4 sm:p-5", isDragging && "shadow-lg", !isTracking && "opacity-75")}
-      style={{
-        background: "color-mix(in srgb, var(--color-inverse) 8%, var(--color-base))",
-        border: "1px solid color-mix(in srgb, var(--color-inverse) 10%, transparent)",
-      }}
+      className={cn(
+        "app-card rounded-2xl p-4 sm:p-5",
+        isDragging && "shadow-lg",
+        !isTracking && "opacity-75",
+      )}
     >
       <div className="mb-4 flex items-start gap-3">
         {dragHandleProps && (
@@ -123,10 +128,10 @@ export function HabitCard({
           <div
             className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl sm:h-12 sm:w-12"
             style={{
-              background: `color-mix(in srgb, ${habit.color} 18%, var(--color-base))`,
+              background: `color-mix(in srgb, ${displayColor} 15%, transparent)`,
             }}
           >
-            <Icon className="h-5 w-5 sm:h-6 sm:w-6" style={{ color: habit.color }} />
+            <Icon className="h-5 w-5 sm:h-6 sm:w-6" style={{ color: displayColor }} />
           </div>
 
           <div className="min-w-0 flex-1 pt-0.5">
@@ -144,7 +149,7 @@ export function HabitCard({
             onCheckedChange={(checked) => onTrackingChange(habit.id, checked)}
             label="Track"
             id={`track-${habit.id}`}
-            color={habit.color}
+            color={displayColor}
           />
 
           <button
@@ -153,11 +158,11 @@ export function HabitCard({
             onClick={() => onEdit(habit)}
             className="flex h-11 w-11 items-center justify-center rounded-xl transition-transform active:scale-95 sm:h-12 sm:w-12"
             style={{
-              background: `color-mix(in srgb, ${habit.color} 12%, var(--color-base))`,
-              border: `1px solid color-mix(in srgb, ${habit.color} 35%, transparent)`,
+              background: `color-mix(in srgb, ${displayColor} 12%, transparent)`,
+              border: `1px solid color-mix(in srgb, ${displayColor} 32%, transparent)`,
             }}
           >
-            <Pencil className="h-4 w-4" style={{ color: habit.color }} strokeWidth={2.5} />
+            <Pencil className="h-4 w-4" style={{ color: displayColor }} strokeWidth={2.5} />
           </button>
 
           <button
@@ -181,8 +186,8 @@ export function HabitCard({
               (!isDueToday || !isTracking) && "opacity-35",
             )}
             style={{
-              background: todayProgress.completed ? habit.color : "transparent",
-              borderColor: isDueToday ? habit.color : "transparent",
+              background: todayProgress.completed ? displayColor : "transparent",
+              borderColor: isDueToday ? displayColor : "transparent",
             }}
           >
             {!todayProgress.completed && todayProgress.count > 0 && isDueToday && (
@@ -190,7 +195,7 @@ export function HabitCard({
                 className="absolute inset-x-0 bottom-0"
                 style={{
                   height: `${todayProgress.ratio * 100}%`,
-                  background: `color-mix(in srgb, ${habit.color} 35%, transparent)`,
+                  background: `color-mix(in srgb, ${displayColor} 35%, transparent)`,
                 }}
               />
             )}
@@ -207,16 +212,20 @@ export function HabitCard({
                 Off
               </span>
             ) : todayProgress.completed ? (
-              <Check className="relative h-5 w-5 text-white" strokeWidth={2.5} />
+              <Check
+                className="relative h-5 w-5"
+                style={{ color: onDisplayColor }}
+                strokeWidth={2.5}
+              />
             ) : todayProgress.count > 0 ? (
               <span
                 className="relative font-data text-xs font-semibold"
-                style={{ color: habit.color }}
+                style={{ color: displayColor }}
               >
                 {todayProgress.count}/{todayProgress.targetCount}
               </span>
             ) : (
-              <Plus className="relative h-5 w-5" style={{ color: habit.color }} strokeWidth={2.5} />
+              <Plus className="relative h-5 w-5" style={{ color: displayColor }} strokeWidth={2.5} />
             )}
           </button>
         </div>
@@ -272,19 +281,19 @@ export function HabitCard({
                     )}
                     style={{
                       background: isSkipped
-                        ? getSkippedCellBackground(habit.color)
+                        ? getSkippedCellBackground(displayColor)
                         : getCellBackground(
-                            habit.color,
+                            displayColor,
                             progress.ratio,
                             showProgress,
                           ),
                       ...(progress.manuallyAdded &&
                       !progress.scheduled &&
                       isTracking
-                        ? { outline: getManualCellOutline(habit.color) }
+                        ? { outline: getManualCellOutline(displayColor) }
                         : {}),
                       ...(isToday && isTracking && progress.due && !progress.completed
-                        ? { boxShadow: `0 0 0 1px ${habit.color}` }
+                        ? { boxShadow: `0 0 0 1px ${displayColor}` }
                         : {}),
                     }}
                   />

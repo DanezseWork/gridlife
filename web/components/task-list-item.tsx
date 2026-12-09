@@ -3,15 +3,15 @@
 import { useState } from "react";
 import { Check, GripVertical, Pencil, Plus, Trash2, X, ArrowRight, EyeOff } from "lucide-react";
 import { EditTaskDialog, type EditTaskForm } from "@/components/edit-task-dialog";
+import { getOnAccentColor, getReadableItemColor } from "@/lib/color-utils";
 import { getHabitIconComponent } from "@/lib/habit-icons";
 import type { Subtask, Task } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { useThemeStore } from "@/store/theme";
 
 const fieldStyle = {
-  background:
-    "color-mix(in srgb, var(--color-inverse) 6%, var(--color-base))",
-  border:
-    "1px solid color-mix(in srgb, var(--color-inverse) 12%, transparent)",
+  background: "var(--color-surface-subtle)",
+  border: "1px solid var(--color-border)",
 };
 
 interface TaskListItemProps {
@@ -43,6 +43,8 @@ interface TaskListItemProps {
 function SubtaskRow({
   subtask,
   accentColor,
+  uncheckedBorderColor,
+  checkTextColor,
   readOnly,
   onToggle,
   onUpdate,
@@ -50,6 +52,8 @@ function SubtaskRow({
 }: {
   subtask: Subtask;
   accentColor: string;
+  uncheckedBorderColor: string;
+  checkTextColor: string;
   readOnly?: boolean;
   onToggle?: () => void;
   onUpdate?: (title: string) => Promise<void>;
@@ -80,9 +84,9 @@ function SubtaskRow({
           aria-hidden
           className="flex h-5 w-5 shrink-0 items-center justify-center rounded border"
           style={{
-            borderColor: accentColor,
+            borderColor: subtask.completed ? accentColor : uncheckedBorderColor,
             background: subtask.completed ? accentColor : "transparent",
-            color: subtask.completed ? "#fff" : accentColor,
+            color: subtask.completed ? checkTextColor : accentColor,
           }}
         >
           {subtask.completed && (
@@ -98,9 +102,9 @@ function SubtaskRow({
           onClick={onToggle}
           className="flex h-5 w-5 shrink-0 items-center justify-center rounded border transition-transform active:scale-95"
           style={{
-            borderColor: accentColor,
+            borderColor: subtask.completed ? accentColor : uncheckedBorderColor,
             background: subtask.completed ? accentColor : "transparent",
-            color: subtask.completed ? "#fff" : accentColor,
+            color: subtask.completed ? checkTextColor : accentColor,
           }}
         >
           {subtask.completed && (
@@ -198,8 +202,17 @@ export function TaskListItem({
   isDragging,
   readOnly = false,
 }: TaskListItemProps) {
+  const mode = useThemeStore((state) => state.mode);
   const HabitIcon = task.habit ? getHabitIconComponent(task.habit.icon) : null;
-  const accentColor = task.habit?.color ?? "var(--color-accent)";
+  const habitColor = task.habit
+    ? getReadableItemColor(task.habit.color, mode)
+    : null;
+  const accentColor = habitColor ?? "var(--color-accent)";
+  const uncheckedBorderColor =
+    habitColor ?? "color-mix(in srgb, var(--color-inverse) 35%, transparent)";
+  const checkTextColor = habitColor
+    ? getOnAccentColor(habitColor)
+    : "var(--color-on-accent)";
   const habitCount = task.habit?.count ?? 0;
   const habitTarget = task.habit?.targetCount ?? 1;
   const isMultiTapHabit = Boolean(task.habit && habitTarget > 1);
@@ -248,16 +261,10 @@ export function TaskListItem({
     <>
       <article
         className={cn(
-          "flex items-start gap-3 rounded-2xl p-4 transition-opacity",
+          "app-card flex items-start gap-3 rounded-2xl p-4 transition-opacity",
           task.completed && "opacity-60",
           isDragging && "shadow-lg",
         )}
-        style={{
-          background:
-            "color-mix(in srgb, var(--color-inverse) 8%, var(--color-base))",
-          border:
-            "1px solid color-mix(in srgb, var(--color-inverse) 10%, transparent)",
-        }}
       >
         {!task.completed && dragHandleProps && !readOnly && (
           <button
@@ -278,9 +285,9 @@ export function TaskListItem({
               task.habit && "relative overflow-hidden",
             )}
             style={{
-              borderColor: accentColor,
+              borderColor: task.completed ? accentColor : uncheckedBorderColor,
               background: task.completed ? accentColor : "transparent",
-              color: task.completed ? "#fff" : accentColor,
+              color: task.completed ? checkTextColor : accentColor,
             }}
           >
             {habitInProgress && (
@@ -329,9 +336,9 @@ export function TaskListItem({
               !canToggle && "cursor-default opacity-50",
             )}
             style={{
-              borderColor: accentColor,
+              borderColor: task.completed ? accentColor : uncheckedBorderColor,
               background: task.completed ? accentColor : "transparent",
-              color: task.completed ? "#fff" : accentColor,
+              color: task.completed ? checkTextColor : accentColor,
             }}
             title={
               !canToggle && hasSubtasks && incompleteSubtasks > 0
@@ -366,12 +373,12 @@ export function TaskListItem({
 
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            {HabitIcon && (
+            {HabitIcon && habitColor && (
               <span
                 className="flex h-5 w-5 shrink-0 items-center justify-center rounded"
                 style={{
-                  background: `color-mix(in srgb, ${task.habit!.color} 20%, transparent)`,
-                  color: task.habit!.color,
+                  background: `color-mix(in srgb, ${habitColor} 16%, transparent)`,
+                  color: habitColor,
                 }}
               >
                 <HabitIcon className="h-3 w-3" />
@@ -410,16 +417,15 @@ export function TaskListItem({
           {(hasSubtasks || addingSubtask) && (
             <div
               className="mt-3 space-y-0.5 border-t pt-3"
-              style={{
-                borderColor:
-                  "color-mix(in srgb, var(--color-inverse) 10%, transparent)",
-              }}
+              style={{ borderColor: "var(--color-border)" }}
             >
               {task.subtasks.map((subtask) => (
                 <SubtaskRow
                   key={subtask.id}
                   subtask={subtask}
                   accentColor={accentColor}
+                  uncheckedBorderColor={uncheckedBorderColor}
+                  checkTextColor={checkTextColor}
                   readOnly={readOnly}
                   onToggle={
                     onToggleSubtask

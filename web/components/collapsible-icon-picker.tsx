@@ -63,16 +63,14 @@ export function CollapsibleIconPicker({
           onClick={() => setExpanded(true)}
           className="flex w-full items-center gap-3 rounded-xl p-3 text-left transition-colors"
           style={{
-            background:
-              "color-mix(in srgb, var(--color-inverse) 8%, var(--color-base))",
-            border:
-              "1px solid color-mix(in srgb, var(--color-inverse) 10%, transparent)",
+            background: "var(--color-surface-subtle)",
+            border: "1px solid var(--color-border)",
           }}
         >
           <div
             className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
             style={{
-              background: `color-mix(in srgb, ${accentColor} 18%, var(--color-base))`,
+              background: `color-mix(in srgb, ${accentColor} 16%, transparent)`,
             }}
           >
             <SelectedIcon className="h-5 w-5" style={{ color: accentColor }} />
@@ -99,8 +97,8 @@ export function CollapsibleIconPicker({
                 )}
                 style={{
                   background: selected
-                    ? `color-mix(in srgb, ${accentColor} 20%, var(--color-base))`
-                    : "color-mix(in srgb, var(--color-inverse) 8%, var(--color-base))",
+                    ? `color-mix(in srgb, ${accentColor} 18%, transparent)`
+                    : "var(--color-surface-subtle)",
                   color: selected ? accentColor : "var(--color-inverse)",
                   ...(selected ? { boxShadow: `0 0 0 2px ${accentColor}` } : {}),
                 }}

@@ -5,6 +5,7 @@ import { monthKey } from "@/components/task-calendar";
 import { api } from "@/lib/api";
 import { isAuthenticated } from "@/lib/auth";
 import { getTodayKey } from "@/lib/dates";
+import { useThemeStore } from "@/store/theme";
 
 /**
  * Warms the response cache for every tab shortly after the app opens, so the
@@ -12,10 +13,21 @@ import { getTodayKey } from "@/lib/dates";
  * waiting on the network. Failures are ignored: each page fetches on its own.
  */
 export function DataPrefetch() {
+  const applyFromBaseColor = useThemeStore((state) => state.applyFromBaseColor);
+
   useEffect(() => {
     if (!isAuthenticated()) return;
+    const ignore = () => undefined;
+    api
+      .getMe()
+      .then((me) => {
+        if (me.settings) {
+          applyFromBaseColor(me.settings.baseColor);
+        }
+      })
+      .catch(ignore);
+
     const timer = window.setTimeout(() => {
-      const ignore = () => undefined;
       api.getTasks(getTodayKey()).catch(ignore);
       api.getTaskCalendar(monthKey(new Date())).catch(ignore);
       api.getHabits().catch(ignore);
@@ -24,7 +36,7 @@ export function DataPrefetch() {
       api.getPlannedQueue().catch(ignore);
     }, 800);
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [applyFromBaseColor]);
 
   return null;
 }

@@ -56,13 +56,7 @@ export function EditTaskDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        className="sm:max-w-md"
-        style={{
-          background: "var(--color-base)",
-          color: "var(--color-inverse)",
-        }}
-      >
+      <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Edit task</DialogTitle>
         </DialogHeader>

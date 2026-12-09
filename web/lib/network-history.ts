@@ -10,15 +10,15 @@ export interface NetworkDataPoint {
 }
 
 const CURRENCY_COLORS: Partial<Record<CurrencyCode, string>> = {
-  PHP: "var(--color-accent)",
-  USD: "#00ff88",
-  EUR: "#a78bfa",
-  GBP: "#f472b6",
-  JPY: "#fbbf24",
+  PHP: "var(--color-chart-1)",
+  USD: "var(--color-chart-2)",
+  EUR: "var(--color-chart-3)",
+  GBP: "var(--color-chart-4)",
+  JPY: "var(--color-chart-5)",
 };
 
 export function getCurrencyLineColor(currency: CurrencyCode): string {
-  return CURRENCY_COLORS[currency] ?? "var(--color-accent)";
+  return CURRENCY_COLORS[currency] ?? "var(--color-chart-1)";
 }
 
 function startOfDay(date: Date): Date {

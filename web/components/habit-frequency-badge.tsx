@@ -1,12 +1,14 @@
 "use client";
 
 import type { Habit } from "@/lib/api";
+import { getReadableItemColor } from "@/lib/color-utils";
 import {
   getHabitFrequencyLabel,
   getHabitFrequencyShortLabel,
   scheduleDaysFromHabit,
 } from "@/lib/habit-schedule";
 import { cn } from "@/lib/utils";
+import { useThemeStore } from "@/store/theme";
 
 interface HabitFrequencyBadgeProps {
   habit: Habit;
@@ -19,6 +21,8 @@ export function HabitFrequencyBadge({
   className,
   variant = "short",
 }: HabitFrequencyBadgeProps) {
+  const mode = useThemeStore((state) => state.mode);
+  const displayColor = getReadableItemColor(habit.color, mode);
   const scheduleDays = scheduleDaysFromHabit(habit.scheduleDays);
   const label =
     variant === "full"
@@ -34,9 +38,9 @@ export function HabitFrequencyBadge({
         className,
       )}
       style={{
-        background: `color-mix(in srgb, ${habit.color} 16%, var(--color-base))`,
-        color: habit.color,
-        border: `1px solid color-mix(in srgb, ${habit.color} 35%, transparent)`,
+        background: `color-mix(in srgb, ${displayColor} 14%, transparent)`,
+        color: displayColor,
+        border: `1px solid color-mix(in srgb, ${displayColor} 32%, transparent)`,
       }}
       title={habit.scheduleSummary}
     >

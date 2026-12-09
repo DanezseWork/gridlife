@@ -81,8 +81,8 @@ export function SelectPicker({
         disabled={disabled}
         onClick={() => setOpen((prev) => !prev)}
         className={cn(
-          "flex w-full min-h-11 items-center justify-between gap-2 rounded-md border bg-transparent px-3 text-left text-sm transition-colors sm:min-h-12",
-          "border-[var(--color-border)] hover:border-[var(--color-accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]/50",
+          "flex w-full min-h-11 items-center justify-between gap-2 rounded-lg border bg-transparent px-3 text-left text-sm transition-colors sm:min-h-12",
+          "border-[var(--color-border)] hover:border-[color-mix(in_srgb,var(--color-inverse)_30%,transparent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color-mix(in_srgb,var(--color-inverse)_18%,transparent)]",
           disabled && "cursor-not-allowed opacity-50",
           className,
         )}
@@ -105,9 +105,9 @@ export function SelectPicker({
           role="listbox"
           aria-labelledby={ariaLabel ? undefined : triggerId}
           aria-label={ariaLabel}
-          className="absolute top-[calc(100%+0.375rem)] left-0 z-50 max-h-60 w-full overflow-y-auto rounded-lg border p-1 shadow-lg"
+          className="absolute top-[calc(100%+0.375rem)] left-0 z-50 max-h-60 w-full overflow-y-auto rounded-xl border p-1 shadow-xl"
           style={{
-            background: "var(--color-base)",
+            background: "var(--color-popover)",
             color: "var(--color-inverse)",
             borderColor: "var(--color-border)",
           }}
@@ -127,10 +127,10 @@ export function SelectPicker({
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => handleSelect(option.value)}
                   className={cn(
-                    "flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-40",
+                    "flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-40",
                     isSelected
-                      ? "chip-active"
-                      : "hover:bg-[var(--color-accent-surface)]",
+                      ? "bg-[var(--color-accent-surface)] font-medium"
+                      : "hover:bg-[var(--color-surface-subtle)]",
                   )}
                 >
                   <span className="truncate">{option.label}</span>

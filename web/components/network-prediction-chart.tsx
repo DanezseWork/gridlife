@@ -173,10 +173,10 @@ export function NetworkPredictionChart({
                 setCustomCountInput(String(count));
               }}
               className={cn(
-                "min-h-9 rounded-md border px-3 py-1.5 text-xs transition-colors sm:text-sm",
+                "min-h-9 rounded-lg border px-3 py-1.5 text-xs transition-colors sm:text-sm",
                 !customMode && range.unit === unit && range.count === count
                   ? "chip-active"
-                  : "border-[var(--color-border)] opacity-70 hover:border-[var(--color-accent)] hover:text-[var(--color-accent)]",
+                  : "border-[var(--color-border)] opacity-70 hover:bg-[var(--color-surface-subtle)] hover:opacity-100",
               )}
             >
               {label}
@@ -194,10 +194,10 @@ export function NetworkPredictionChart({
               }
             }}
             className={cn(
-              "min-h-9 rounded-md border px-3 py-1.5 text-xs transition-colors sm:text-sm",
+              "min-h-9 rounded-lg border px-3 py-1.5 text-xs transition-colors sm:text-sm",
               customMode
                 ? "chip-active"
-                : "border-[var(--color-border)] opacity-70 hover:border-[var(--color-accent)] hover:text-[var(--color-accent)]",
+                : "border-[var(--color-border)] opacity-70 hover:bg-[var(--color-surface-subtle)] hover:opacity-100",
             )}
           >
             Custom

@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { CurrencyPicker } from "@/components/currency-picker";
 import { CollapsibleIconPicker } from "@/components/collapsible-icon-picker";
 import { HABIT_COLORS } from "@/lib/habit-colors";
+import { getReadableItemColor } from "@/lib/color-utils";
 import {
   DEFAULT_CURRENCY,
   formatMoney,
@@ -29,6 +30,7 @@ import {
   type WalletIconId,
 } from "@/lib/wallet-icons";
 import { cn } from "@/lib/utils";
+import { useThemeStore } from "@/store/theme";
 
 export interface WalletForm {
   name: string;
@@ -79,6 +81,7 @@ export function WalletDialog({
   onDelete,
   defaultColor,
 }: WalletDialogProps) {
+  const mode = useThemeStore((state) => state.mode);
   const isEditing = wallet != null;
   const [form, setForm] = useState<WalletForm>({
     ...DEFAULT_FORM,
@@ -157,16 +160,11 @@ export function WalletDialog({
     ? wallet?.balance ?? "0"
     : form.initialAmount.trim() || "0";
 
+  const displayColor = getReadableItemColor(form.color, mode);
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        className="max-h-[90vh] overflow-y-auto sm:max-w-md"
-        style={{
-          background: "var(--color-base)",
-          color: "var(--color-inverse)",
-          borderColor: "var(--color-border)",
-        }}
-      >
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{isEditing ? "Edit wallet" : "New wallet"}</DialogTitle>
         </DialogHeader>
@@ -175,19 +173,17 @@ export function WalletDialog({
           <div
             className="flex items-center gap-3 rounded-xl p-3"
             style={{
-              background:
-                "color-mix(in srgb, var(--color-inverse) 8%, var(--color-base))",
-              border:
-                "1px solid color-mix(in srgb, var(--color-inverse) 10%, transparent)",
+              background: "var(--color-surface-subtle)",
+              border: "1px solid var(--color-border)",
             }}
           >
             <div
               className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl"
               style={{
-                background: `color-mix(in srgb, ${form.color} 18%, var(--color-base))`,
+                background: `color-mix(in srgb, ${displayColor} 16%, transparent)`,
               }}
             >
-              <PreviewIcon className="h-5 w-5" style={{ color: form.color }} />
+              <PreviewIcon className="h-5 w-5" style={{ color: displayColor }} />
             </div>
             <div className="min-w-0">
               <p className="truncate font-medium">
@@ -232,14 +228,14 @@ export function WalletDialog({
                   aria-label={`Select color ${color}`}
                   onClick={() => setForm((f) => ({ ...f, color }))}
                   className={cn(
-                    "h-9 w-9 rounded-full transition-transform active:scale-95",
+                    "h-9 w-9 rounded-full border border-black/10 transition-transform active:scale-95",
                     form.color === color &&
-                      "ring-2 ring-offset-2 ring-offset-[var(--color-base)]",
+                      "ring-2 ring-offset-2 ring-offset-[var(--color-popover)]",
                   )}
                   style={{
                     background: color,
                     ...(form.color === color
-                      ? { boxShadow: `0 0 0 2px ${color}` }
+                      ? { boxShadow: `0 0 0 2px ${getReadableItemColor(color, mode)}` }
                       : {}),
                   }}
                 />
@@ -252,7 +248,7 @@ export function WalletDialog({
             selectedIcon={form.icon}
             onSelect={(icon) => setForm((f) => ({ ...f, icon: icon as WalletIconId }))}
             getIconComponent={getWalletIconComponent}
-            accentColor={form.color}
+            accentColor={displayColor}
             columns={5}
             resetKey={open ? wallet?.id ?? "new" : undefined}
           />
@@ -312,7 +308,8 @@ export function WalletDialog({
                       type="button"
                       disabled={deleting}
                       onClick={() => void handleDelete()}
-                      className="min-h-11 flex-1 rounded-lg bg-[#ff3366] text-sm font-medium text-white transition-opacity disabled:opacity-50"
+                      className="min-h-11 flex-1 rounded-lg text-sm font-medium text-white transition-opacity disabled:opacity-50"
+                      style={{ background: "var(--color-expense)" }}
                     >
                       {deleting ? "Deleting…" : "Delete wallet"}
                     </button>
@@ -323,8 +320,8 @@ export function WalletDialog({
                   type="button"
                   disabled={submitting || deleting}
                   onClick={() => setConfirmDelete(true)}
-                  className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border text-sm text-[#ff3366] transition-colors hover:bg-[#ff3366]/10"
-                  style={{ borderColor: "color-mix(in srgb, #ff3366 40%, transparent)" }}
+                  className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border text-sm text-[var(--color-expense)] transition-colors hover:opacity-85"
+                  style={{ borderColor: "color-mix(in srgb, var(--color-expense) 35%, transparent)" }}
                 >
                   <Trash2 className="h-4 w-4" />
                   Delete wallet
