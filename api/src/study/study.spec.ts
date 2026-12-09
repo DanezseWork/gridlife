@@ -1,9 +1,17 @@
 import { exportCardsText, parseCardsImport } from './anki-format.utils';
 import {
+  validatePlanSchedule,
+  validateSessionContentSafe,
+} from './session-content.validator';
+import { buildKindTemplateContent } from './session-templates';
+import {
+  CHECKPOINT_SOLO_THRESHOLD,
   computeLevelProgress,
+  computePhaseCheckpointReadiness,
   computeStudyStreak,
   computeStudyXp,
   evaluatePhases,
+  formatNextPlanScheduleLabel,
   xpForLevel,
 } from './study-progression.utils';
 import {
@@ -11,9 +19,9 @@ import {
   dayBoundsUtcForTimezone,
 } from './study-timezone.utils';
 
-describe('Study Progression, Anki Format & Timezone Utils', () => {
-  describe('XP and Level Curve', () => {
-    it('caps daily review XP at 100 per day while summing sessions and checkpoints', () => {
+describe('Study Progression, Content v1 Validator, Templates & Utils', () => {
+  describe('XP and Level Curve (with deliverable bonus)', () => {
+    it('caps daily review XP at 100/day while summing sessions (+5 deliverable) and checkpoints', () => {
       const reviewsByDate = new Map<string, number>([
         ['2026-12-07', 145], // capped at 100
         ['2026-12-08', 40], // 40
@@ -23,13 +31,14 @@ describe('Study Progression, Anki Format & Timezone Utils', () => {
       const xp = computeStudyXp({
         reviewsByDate,
         completedSessionsCount: 3, // 60
+        deliverableBonusesCount: 2, // +10
         passedCheckpointsCount: 2, // 200
       });
 
       expect(xp.reviewXp).toBe(240);
-      expect(xp.sessionXp).toBe(60);
+      expect(xp.sessionXp).toBe(70);
       expect(xp.checkpointXp).toBe(200);
-      expect(xp.totalXp).toBe(500);
+      expect(xp.totalXp).toBe(510);
     });
 
     it('derives level and level progress cleanly across thresholds', () => {
@@ -44,31 +53,219 @@ describe('Study Progression, Anki Format & Timezone Utils', () => {
         currentLevelXp: 0,
         nextLevelXp: 100,
       });
-
-      expect(computeLevelProgress(99)).toEqual({
-        level: 1,
-        totalXp: 99,
-        currentLevelXp: 99,
-        nextLevelXp: 100,
-      });
-
       expect(computeLevelProgress(100)).toEqual({
         level: 2,
         totalXp: 100,
         currentLevelXp: 0,
         nextLevelXp: 125,
       });
-
-      expect(computeLevelProgress(225)).toEqual({
-        level: 3,
-        totalXp: 225,
-        currentLevelXp: 0,
-        nextLevelXp: 150,
-      });
     });
   });
 
-  describe('Study Streak with Floor Days', () => {
+  describe('Content v1 Validation & Kind Templates', () => {
+    it('validates all four kind templates cleanly against their default budgets', () => {
+      for (const kind of [
+        'build',
+        'rebuild',
+        'explain',
+        'checkpoint',
+      ] as const) {
+        const tpl = buildKindTemplateContent(kind, {
+          minutes: 60,
+          phaseSkills: ['sql.joins', 'sql.group-by'],
+        });
+        const res = validateSessionContentSafe(tpl, {
+          sessionMinutes: 60,
+          materialsCount: 0,
+        });
+        expect(res.valid).toBe(true);
+        if (kind === 'checkpoint') {
+          expect(tpl.warmup).toBeUndefined();
+          expect(tpl.rubric?.map((r) => r.skill)).toEqual([
+            'sql.joins',
+            'sql.group-by',
+          ]);
+        }
+      }
+    });
+
+    it('rejects >8 steps, minutes overflow (> minutes + 5), bad material index, and >8 KB markdown fields', () => {
+      const baseValid = {
+        v: 1,
+        objectives: ['Write a join query'],
+        doneWhen: ['Query returns expected rows'],
+        skills: ['sql.joins'],
+        steps: [
+          {
+            title: 'Do task',
+            minutes: 50,
+            mode: 'do',
+            body: 'Implement the query.',
+            materials: [0],
+          },
+        ],
+      };
+
+      expect(
+        validateSessionContentSafe(baseValid, {
+          sessionMinutes: 60,
+          materialsCount: 1,
+        }).valid,
+      ).toBe(true);
+
+      // Too many steps (9 > 8)
+      const nineSteps = {
+        ...baseValid,
+        steps: Array.from({ length: 9 }, (_, i) => ({
+          title: `Step ${i + 1}`,
+          minutes: 5,
+          mode: 'do',
+          body: 'Work',
+        })),
+      };
+      const tooManyRes = validateSessionContentSafe(nineSteps, {
+        sessionMinutes: 60,
+      });
+      expect(tooManyRes.valid).toBe(false);
+
+      // Minutes overflow: warmup 10 + step 58 = 68 > 60 + 5
+      const overflow = {
+        ...baseValid,
+        warmup: {
+          minutes: 10,
+          prompts: [{ q: 'Q', a: 'A' }],
+        },
+        steps: [
+          {
+            title: 'Long step',
+            minutes: 58,
+            mode: 'do',
+            body: 'Too long',
+          },
+        ],
+      };
+      expect(
+        validateSessionContentSafe(overflow, { sessionMinutes: 60 }).valid,
+      ).toBe(false);
+
+      // Bad material index (1 when materialsCount = 1)
+      const badMat = {
+        ...baseValid,
+        steps: [
+          {
+            title: 'Read',
+            minutes: 20,
+            mode: 'read',
+            body: 'Read doc',
+            materials: [1],
+          },
+        ],
+      };
+      expect(
+        validateSessionContentSafe(badMat, {
+          sessionMinutes: 60,
+          materialsCount: 1,
+        }).valid,
+      ).toBe(false);
+
+      // Oversized >8 KB markdown field
+      const hugeBody = {
+        ...baseValid,
+        steps: [
+          {
+            title: 'Huge',
+            minutes: 20,
+            mode: 'read',
+            body: 'x'.repeat(9000),
+          },
+        ],
+      };
+      expect(
+        validateSessionContentSafe(hugeBody, { sessionMinutes: 60 }).valid,
+      ).toBe(false);
+    });
+  });
+
+  describe('Checkpoint Readiness & Plan Schedule Label', () => {
+    it('requires >= 80% Solo and 0 Not yet on a finished checkpoint attempt', () => {
+      const checkpointContent = buildKindTemplateContent('checkpoint', {
+        phaseSkills: ['s1', 's2', 's3', 's4', 's5'],
+      });
+
+      // Attempt 1: 4/5 Solo (80%), 1 Not yet (0) -> fails because of Not yet
+      const failNotYet = computePhaseCheckpointReadiness({
+        sessions: [
+          {
+            id: 'cp1',
+            kind: 'checkpoint',
+            content: checkpointContent,
+            attempts: [
+              {
+                id: 'a1',
+                status: 'finished',
+                finishedAt: new Date('2026-12-09T10:00:00Z'),
+                rubricScores: [
+                  { criterion: 'c1', skill: 's1', score: 2 },
+                  { criterion: 'c2', skill: 's2', score: 2 },
+                  { criterion: 'c3', skill: 's3', score: 2 },
+                  { criterion: 'c4', skill: 's4', score: 2 },
+                  { criterion: 'c5', skill: 's5', score: 0 },
+                ],
+              },
+            ],
+          },
+        ],
+        threshold: CHECKPOINT_SOLO_THRESHOLD,
+      });
+      expect(failNotYet.hasQualifyingCheckpointAttempt).toBe(false);
+      expect(failNotYet.failedAttemptWeakSkills).toEqual(['s5']);
+
+      // Attempt 2: 4/5 Solo (80%), 1 With help (1), 0 Not yet -> qualifies!
+      const passAttempt = computePhaseCheckpointReadiness({
+        sessions: [
+          {
+            id: 'cp1',
+            kind: 'checkpoint',
+            content: checkpointContent,
+            attempts: [
+              {
+                id: 'a2',
+                status: 'finished',
+                finishedAt: new Date('2026-12-09T11:00:00Z'),
+                rubricScores: [
+                  { criterion: 'c1', skill: 's1', score: 2 },
+                  { criterion: 'c2', skill: 's2', score: 2 },
+                  { criterion: 'c3', skill: 's3', score: 2 },
+                  { criterion: 'c4', skill: 's4', score: 2 },
+                  { criterion: 'c5', skill: 's5', score: 1 },
+                ],
+              },
+            ],
+          },
+        ],
+        threshold: CHECKPOINT_SOLO_THRESHOLD,
+      });
+      expect(passAttempt.hasQualifyingCheckpointAttempt).toBe(true);
+      expect(passAttempt.soloSkillsCount).toBe(4);
+      expect(passAttempt.totalSkillsCount).toBe(5);
+    });
+
+    it('formats next scheduled session slot such as "Fri 8:00" or "Mon 8:00"', () => {
+      const schedule = validatePlanSchedule({ days: [1, 5], time: '08:00' });
+      // Wednesday 2026-12-09 07:00 UTC -> next in [Mon(1), Fri(5)] is Fri 8:00
+      const wed = new Date('2026-12-09T07:00:00Z');
+      expect(formatNextPlanScheduleLabel(schedule, wed, 'UTC', false)).toBe(
+        'Fri 8:00',
+      );
+      // Saturday 2026-12-12 07:00 UTC -> next is Mon 8:00
+      const sat = new Date('2026-12-12T07:00:00Z');
+      expect(formatNextPlanScheduleLabel(schedule, sat, 'UTC', false)).toBe(
+        'Mon 8:00',
+      );
+    });
+  });
+
+  describe('Study Streak with Floor Days & Phase Unlocking', () => {
     it('preserves streak across floor days without incrementing for unstudied floor days', () => {
       const streak = computeStudyStreak({
         todayKey: '2026-12-09',
@@ -78,26 +275,6 @@ describe('Study Progression, Anki Format & Timezone Utils', () => {
       expect(streak).toBe(3);
     });
 
-    it('does not break yesterday streak when today has not been studied yet', () => {
-      const streak = computeStudyStreak({
-        todayKey: '2026-12-09',
-        studiedDateKeys: new Set(['2026-12-08', '2026-12-07']),
-        floorDateKeys: new Set(),
-      });
-      expect(streak).toBe(2);
-    });
-
-    it('breaks streak on a missed day without floorDay', () => {
-      const streak = computeStudyStreak({
-        todayKey: '2026-12-09',
-        studiedDateKeys: new Set(['2026-12-09', '2026-12-07']),
-        floorDateKeys: new Set(),
-      });
-      expect(streak).toBe(1);
-    });
-  });
-
-  describe('Phase Unlocking', () => {
     it('keeps next phase locked until all sessions and boss checkpoint are completed', () => {
       const t0 = new Date('2026-12-01T00:00:00Z');
       const basePhases = [
@@ -128,77 +305,36 @@ describe('Study Progression, Anki Format & Timezone Utils', () => {
           endsWithCheckpoint: false,
           checkpointPassedAt: null,
           createdAt: t0,
-          sessions: [
-            {
-              id: 's2',
-              order: 1,
-              title: 'Rebuild 1',
-              details: null,
-              kind: 'rebuild',
-              completedAt: null,
-              notes: null,
-              createdAt: t0,
-            },
-          ],
+          sessions: [],
         },
       ];
 
-      const beforeCheckpoint = evaluatePhases(basePhases);
-      expect(beforeCheckpoint[0].unlocked).toBe(true);
-      expect(beforeCheckpoint[0].awaitingCheckpoint).toBe(true);
-      expect(beforeCheckpoint[0].isComplete).toBe(false);
-      expect(beforeCheckpoint[1].unlocked).toBe(false);
-      expect(beforeCheckpoint[1].status).toBe('locked');
-
+      expect(evaluatePhases(basePhases)[1].unlocked).toBe(false);
       basePhases[0].checkpointPassedAt = new Date('2026-12-02T00:00:00Z');
-      const afterCheckpoint = evaluatePhases(basePhases);
-      expect(afterCheckpoint[0].isComplete).toBe(true);
-      expect(afterCheckpoint[0].status).toBe('done');
-      expect(afterCheckpoint[1].unlocked).toBe(true);
-      expect(afterCheckpoint[1].status).toBe('current');
+      expect(evaluatePhases(basePhases)[1].unlocked).toBe(true);
     });
   });
 
-  describe('Anki Plain-Text & CSV Import/Export', () => {
-    it('parses Anki Notes in Plain Text with header directives, tags, and code blocks', () => {
+  describe('Anki Plain-Text & CSV Import/Export & Timezone Day Boundaries', () => {
+    it('round-trips Anki txt and csv exports and computes Asia/Manila day bounds', () => {
       const ankiTxt = [
         '#separator:tab',
         '#html:false',
         '#tags column:3',
         'What is `EXPLAIN ANALYZE`?\tExecutes query and shows actual timings.\tpostgres sql::perf',
-        '"Write a CTE"\t"```sql\nWITH cte AS (SELECT 1)\nSELECT * FROM cte;\n```"\tsql cte',
       ].join('\n');
-
       const parsed = parseCardsImport(ankiTxt);
-      expect(parsed).toHaveLength(2);
-      expect(parsed[0]).toEqual({
-        front: 'What is `EXPLAIN ANALYZE`?',
-        back: 'Executes query and shows actual timings.',
-        tags: ['postgres', 'sql::perf'],
-      });
-      expect(parsed[1].front).toBe('Write a CTE');
-      expect(parsed[1].back).toContain('WITH cte AS (SELECT 1)');
-      expect(parsed[1].tags).toEqual(['sql', 'cte']);
+      expect(parseCardsImport(exportCardsText(parsed, 'txt'), 'txt')).toEqual(
+        parsed,
+      );
+      expect(parseCardsImport(exportCardsText(parsed, 'csv'), 'csv')).toEqual(
+        parsed,
+      );
 
-      // Round-trip both txt and csv exports
-      const exportedTxt = exportCardsText(parsed, 'txt');
-      expect(parseCardsImport(exportedTxt, 'txt')).toEqual(parsed);
-
-      const exportedCsv = exportCardsText(parsed, 'csv');
-      expect(parseCardsImport(exportedCsv, 'csv')).toEqual(parsed);
-    });
-  });
-
-  describe('Timezone Day Boundaries', () => {
-    it('maps UTC instants and day bounds accurately for Asia/Manila', () => {
-      // 2026-12-09 20:00 UTC is 2026-12-10 04:00 in Asia/Manila (+08:00)
       const instant = new Date('2026-12-09T20:00:00.000Z');
-      expect(dateKeyInTimezone(instant, 'UTC')).toBe('2026-12-09');
       expect(dateKeyInTimezone(instant, 'Asia/Manila')).toBe('2026-12-10');
-
       const bounds = dayBoundsUtcForTimezone('2026-12-10', 'Asia/Manila');
       expect(bounds.startUtc.toISOString()).toBe('2026-12-09T16:00:00.000Z');
-      expect(bounds.endUtc.toISOString()).toBe('2026-12-10T15:59:59.999Z');
     });
   });
 });

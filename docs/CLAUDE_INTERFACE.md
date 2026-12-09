@@ -61,7 +61,7 @@ SELECT gridlife.claude_payday('2026-06-30');
 ```
 
 ### `gridlife.claude_study(p_date date default null)`
-Returns derived `streak`, `level`, and `xp`, overall `cards_due` (due reviews) and `new_left` (remaining daily new-card allowance), and per-plan progress.
+Returns derived `streak`, `level`, and `xp`, overall `cards_due` (due reviews) and `new_left` (remaining daily new-card allowance), and per-plan progress (`next_session` includes `minutes` and up to 3 `objectives`).
 ```sql
 SELECT gridlife.claude_study();
 ```
@@ -70,7 +70,7 @@ SELECT gridlife.claude_study();
   "date": "2026-06-16",
   "streak": 5,
   "level": 3,
-  "xp": 260,
+  "xp": 265,
   "cards_due": 4,
   "new_left": 8,
   "plans": [
@@ -78,12 +78,45 @@ SELECT gridlife.claude_study();
       "id8": "f1e2d3c4",
       "title": "Postgres Mastery",
       "current_phase": "Indexes & Explain Plans",
-      "next_session": {"id8": "b7a8c9d0", "title": "Build B-tree benchmark", "kind": "build"},
+      "next_session": {
+        "id8": "b7a8c9d0",
+        "title": "Build B-tree benchmark",
+        "kind": "build",
+        "minutes": 60,
+        "objectives": ["Write a benchmark comparing seq scan and index-only scan"]
+      },
       "sessions_14d": 4,
       "cards_due": 4,
       "new_left": 8
     }
   ]
+}
+```
+
+### `gridlife.get_session(id_or_text text)`
+Matches uniquely by `id8` or case-insensitive title substring across active plans; returns the session with `content`, ordered `materials`, and `attempts` summary.
+```sql
+SELECT gridlife.get_session('b7a8c9d0');
+```
+```json
+{
+  "session": {"id8": "b7a8c9d0", "title": "Build B-tree benchmark", "kind": "build", "minutes": 60, "phase": "Indexes & Explain Plans", "plan": "Postgres Mastery", "content": {"v": 1, "objectives": ["Compare seq scan vs index-only scan"], "doneWhen": ["EXPLAIN ANALYZE timings recorded"], "skills": ["sql.indexes"], "steps": [{"title": "Run benchmark", "minutes": 55, "mode": "do", "body": "Generate 100k rows and compare plans."}]}},
+  "materials": [{"id8": "11223344", "title": "PostgreSQL Docs — Index-Only Scans", "url": "https://www.postgresql.org/docs/current/indexes-index-only-scans.html", "kind": "docs", "role": "required", "scope": "Section 11.9"}],
+  "attempts": [{"id8": "99887766", "status": "finished", "date": "2026-06-16", "minutes_spent": 52, "deliverable_submitted": true, "rubric_summary": {"solo": 2, "with_help": 0, "not_yet": 0, "total": 2}}]
+}
+```
+
+### `gridlife.session_report(p_days int default 28)`
+Returns finished attempts in the window, weakest skills (ranked by `Not yet` and `With help` scores), and per-phase boss readiness.
+```sql
+SELECT gridlife.session_report(28);
+```
+```json
+{
+  "window_days": 28,
+  "attempts": [{"id8": "b7a8c9d0", "attempt_id8": "99887766", "title": "Build B-tree benchmark", "kind": "build", "date": "2026-06-16", "minutes_spent": 52, "minutes_est": 60, "hints": 0, "rubric_summary": {"solo": 2, "with_help": 0, "not_yet": 0, "total": 2}}],
+  "weakest_skills": [{"skill": "sql.null-filtering", "not_yet": 1, "with_help": 1, "solo": 0, "best_score": 1}],
+  "phases": [{"plan": "Postgres Mastery", "phase": "Indexes & Explain Plans", "skills_solo": 2, "skills_total": 3, "ends_with_checkpoint": true, "checkpoint_ready": false}]
 }
 ```
 
@@ -154,24 +187,42 @@ SELECT gridlife.add_cards('Postgres Mastery', '[{"front": "What does EXPLAIN ANA
 {"deck": "Postgres Mastery", "deck_created": true, "added": 1, "duplicates_skipped": 0}
 ```
 
-### `gridlife.add_sessions(plan_title text, phase_title text, sessions jsonb)`
-Creates the plan or phase if missing and appends `{title, kind, details?}` items to the phase ladder.
+### `gridlife.add_materials(items jsonb)`
+Upserts materials into the library by `(userId, url)` when `url` is present, or by title when `url` is null.
 ```sql
-SELECT gridlife.add_sessions('Postgres Mastery', 'Indexes & Explain Plans', '[{"title": "Build B-tree benchmark", "kind": "build", "details": "Compare seq scan vs index-only scan"}]'::jsonb);
+SELECT gridlife.add_materials('[{"title": "PostgreSQL Docs — Joins", "url": "https://www.postgresql.org/docs/current/tutorial-join.html", "kind": "docs", "minutes": 15}]'::jsonb);
 ```
 ```json
-{"plan": "Postgres Mastery", "phase": "Indexes & Explain Plans", "added": 1, "sessions": [{"id8": "b7a8c9d0", "title": "Build B-tree benchmark", "kind": "build", "order": 1}]}
+{"added": 1, "updated": 0, "materials": [{"id8": "11223344", "title": "PostgreSQL Docs — Joins", "kind": "docs", "url": "https://www.postgresql.org/docs/current/tutorial-join.html"}]}
+```
+
+### `gridlife.add_sessions(plan_title text, phase_title text, sessions jsonb)`
+Creates the plan or phase if missing and appends `{title, kind, details?, minutes?, content?, materials?}` items to the phase ladder (validating `content` with `gridlife._validate_session_content`).
+```sql
+SELECT gridlife.add_sessions('Postgres Mastery', 'Indexes & Explain Plans', '[{"title": "Build B-tree benchmark", "kind": "build", "minutes": 60, "details": "Compare seq scan vs index-only scan"}]'::jsonb);
+```
+```json
+{"plan": "Postgres Mastery", "phase": "Indexes & Explain Plans", "added": 1, "sessions": [{"id8": "b7a8c9d0", "title": "Build B-tree benchmark", "kind": "build", "minutes": 60, "order": 1}]}
+```
+
+### `gridlife.set_session_content(id_or_text, content jsonb, materials jsonb default null, p_mode text default 'replace')`
+Validates v1 `content` (extracting optional `minutes`), upserts and links `materials` in order when provided, and replaces or shallow-merges top-level keys (`p_mode = 'merge'`).
+```sql
+SELECT gridlife.set_session_content('b7a8c9d0', '{"v": 1, "minutes": 45, "objectives": ["Compare seq scan vs index-only scan"], "doneWhen": ["Timings logged"], "skills": ["sql.indexes"], "steps": [{"title": "Run benchmark", "minutes": 45, "mode": "do", "body": "Benchmark 100k rows.", "materials": [0]}]}'::jsonb, '[{"title": "PostgreSQL Docs — Index-Only Scans", "url": "https://www.postgresql.org/docs/current/indexes-index-only-scans.html", "kind": "docs", "role": "required", "scope": "11.9"}]'::jsonb);
+```
+```json
+{"session": {"id8": "b7a8c9d0", "title": "Build B-tree benchmark", "minutes": 45}, "warnings": []}
 ```
 
 ### `gridlife.complete_session(id_or_text, notes default null, p_date default null)`
-Matches uniquely by `id8` or case-insensitive title substring among unlocked incomplete sessions (returning `unmatched` with `not_found`, `ambiguous`, or `phase_locked` otherwise). Also marks the plan's `linkedHabitId` done on `p_date` when set.
+Matches uniquely by `id8` or case-insensitive title substring among unlocked incomplete sessions (returning `unmatched` with `not_found`, `ambiguous`, or `phase_locked` otherwise). Creates a minimal finished `StudySessionAttempt` and marks the plan's `linkedHabitId` done on `p_date` when set.
 ```sql
 SELECT gridlife.complete_session('B-tree benchmark', 'Index-only scan cut latency 10x');
 ```
 ```json
 {
   "date": "2026-06-16",
-  "session": {"id8": "b7a8c9d0", "title": "Build B-tree benchmark", "kind": "build", "phase": "Indexes & Explain Plans", "plan": "Postgres Mastery", "notes": "Index-only scan cut latency 10x"},
+  "session": {"id8": "b7a8c9d0", "title": "Build B-tree benchmark", "kind": "build", "phase": "Indexes & Explain Plans", "plan": "Postgres Mastery", "notes": "Index-only scan cut latency 10x", "attempt_id8": "44556677"},
   "habit_done": "Morning study",
   "next_session": {"id8": "c3d4e5f6", "title": "Explain heap visibility map", "kind": "explain"},
   "flex": {"start": "2026-06-15", "end": "2026-06-29", "target": 5000, "spent": 330, "left": 4670, "days_left": 14, "per_day_left": 333.57, "prev": {"start": "2026-05-31", "end": "2026-06-14", "spent": 4650, "target": 5000}}

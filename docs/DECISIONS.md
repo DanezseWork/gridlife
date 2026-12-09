@@ -6,6 +6,14 @@ Constraint behind most of these: **free tools only** (free Apple ID, Vercel Hobb
 
 ---
 
+### D15. Structured evidence-based study sessions, attempts, materials library, and plan packs (Dec 9, 2026)
+
+Rebuilds `StudySession` around evidence-based practice ([STUDY_SESSIONS.md](STUDY_SESSIONS.md)):
+- **Versioned `content` JSON (`v: 1`) + dual validation**: `StudySession` adds `minutes` (`60` default) and `content` (`objectives`, `doneWhen`, `skills`, `outOfScope`, `warmup` with interleaved `fromDeck`, `primer`, `steps`, `deliverable`, `rubric`, `reflection`, `reference`, `cardSeeds`, `draft`), validated identically in NestJS (`session-content.validator.ts`) and Postgres (`gridlife._validate_session_content`). Legacy `details` and `notes` keep working.
+- **Materials & resumable attempts**: `StudyMaterial` (unique `(userId, url)` when `url IS NOT NULL`) and `StudySessionMaterial` store shared free study resources without server-side link fetches. `StudySessionAttempt` (partial unique index allowing at most one `in_progress` attempt per session) persists step timers, hint usage, `aiUsed`, deliverables, `0–2` rubric scores, confidence before/after, and reflections across devices; quick-completing creates a minimal finished attempt so history stays unified.
+- **Mastery gating & honest progression**: XP stays derived (`20`/finished attempt + `5` when a deliverable was submitted; self-ratings never change XP). Phase boss `"Mark passed"` stays manual, gated on a finished `checkpoint` attempt with ≥ 80% `Solo` and zero `Not yet` criteria (`CHECKPOINT_SOLO_THRESHOLD = 0.8`), offering user-triggered `"Create fix session"` (`rebuild`) when below threshold.
+- **Zero-API authoring & Claude SQL**: adds `"Copy AI prompt"` + validated JSON import (replace/merge), portable Plan Packs (`examples/study-packs/sql-fundamentals.json`), read-only `"Study: <session title>"` on `DailyCheckin`, and `get_session`, `set_session_content`, `add_materials`, `session_report`, plus extended `add_sessions`, `claude_study`, and `complete_session`.
+
 ### D14. Study tab with derived progression and server-side FSRS flashcards replaces Anki (Dec 9, 2026)
 
 Gridlife adds a fifth tab, **Study** (`/study`), combining ordered study plans (`StudyPlan` → `StudyPhase` → `StudySession` ladder with `build | rebuild | explain | checkpoint` sessions and manual boss checkpoints) with Anki-compatible flashcards (`Deck` → `Card` → `ReviewLog`):

@@ -6,21 +6,52 @@ import {
   parseDateKey,
 } from '../common/date.utils';
 import { PrismaService } from '../prisma.service';
+import {
+  dayBoundsUtcForTimezone,
+  normalizeTimezone,
+} from '../study/study-timezone.utils';
 import { UpsertCheckinDto } from './dto/checkin.dto';
 
 @Injectable()
 export class CheckinsService {
   constructor(private readonly prisma: PrismaService) {}
 
+  private async getFinishedStudySessionTitlesForDate(
+    userId: string,
+    dateKey: string,
+  ): Promise<string[]> {
+    const settings = await this.prisma.userSettings.findUnique({
+      where: { userId },
+      select: { timezone: true },
+    });
+    const timezone = normalizeTimezone(settings?.timezone);
+    const { startUtc, endUtc } = dayBoundsUtcForTimezone(dateKey, timezone);
+
+    const attempts = await this.prisma.studySessionAttempt.findMany({
+      where: {
+        status: 'finished',
+        finishedAt: { gte: startUtc, lte: endUtc },
+        session: { phase: { plan: { userId } } },
+      },
+      orderBy: { finishedAt: 'asc' },
+      select: {
+        session: { select: { title: true } },
+      },
+    });
+
+    return Array.from(new Set(attempts.map((a) => a.session.title)));
+  }
+
   async findForDate(userId: string, dateKey: string) {
     const date = parseDateKey(dateKey);
-    const [checkin, txCount] = await Promise.all([
+    const [checkin, txCount, completedStudySessions] = await Promise.all([
       this.prisma.dailyCheckin.findUnique({
         where: { userId_date: { userId, date } },
       }),
       this.prisma.transaction.count({
         where: { userId, date },
       }),
+      this.getFinishedStudySessionTitlesForDate(userId, dateKey),
     ]);
 
     const spendingLogged =
@@ -30,6 +61,7 @@ export class CheckinsService {
       date: dateKey,
       checkin: checkin ? this.serialize(checkin) : null,
       spendingLogged,
+      completedStudySessions,
     };
   }
 
@@ -58,7 +90,7 @@ export class CheckinsService {
     const notes =
       dto.notes === undefined ? undefined : dto.notes?.trim() || null;
 
-    const [checkin, txCount] = await Promise.all([
+    const [checkin, txCount, completedStudySessions] = await Promise.all([
       this.prisma.dailyCheckin.upsert({
         where: { userId_date: { userId, date } },
         update: {
@@ -87,6 +119,7 @@ export class CheckinsService {
       this.prisma.transaction.count({
         where: { userId, date },
       }),
+      this.getFinishedStudySessionTitlesForDate(userId, dateKey),
     ]);
 
     const spendingLogged = txCount > 0 || /no spend/i.test(checkin.notes ?? '');
@@ -95,6 +128,7 @@ export class CheckinsService {
       date: dateKey,
       checkin: this.serialize(checkin),
       spendingLogged,
+      completedStudySessions,
     };
   }
 
