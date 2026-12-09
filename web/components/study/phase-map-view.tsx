@@ -5,29 +5,35 @@ import {
   ArrowLeft,
   Check,
   ChevronDown,
+  Clock,
   Crown,
+  Download,
   Layers,
   Lock,
   Pencil,
   Plus,
   ShieldCheck,
+  Wrench,
 } from "lucide-react";
 import { HoloCard } from "@/components/holo-card";
 import { ProgressRing } from "@/components/study/progress-ring";
+import { SessionEditorDialog } from "@/components/study/session-editor-dialog";
+import { SessionContentImportDialog } from "@/components/study/session-import-dialog";
+import {
+  SessionSheet,
+  type SessionSheetContext,
+} from "@/components/study/session-sheet";
 import {
   SessionKindBadge,
   StudyPhaseDialog,
-  StudySessionActionDialog,
-  StudySessionFormDialog,
-  type ActiveSessionTarget,
 } from "@/components/study/study-dialogs";
 import {
   api,
+  CHECKPOINT_SOLO_THRESHOLD,
   type StudyPhaseItem,
   type StudyPlanItem,
   type StudyProgression,
   type StudySessionItem,
-  type StudySessionKind,
 } from "@/lib/api";
 import { getReadableItemColor } from "@/lib/color-utils";
 import { getHabitIconComponent } from "@/lib/habit-icons";
@@ -38,17 +44,53 @@ interface PhaseMapViewProps {
   plan: StudyPlanItem;
   onBack: () => void;
   onEditPlan: () => void;
+  onExportPack: (planId: string) => Promise<void>;
   onStartReview: () => void;
+  onStartSessionRunner: (sessionId: string) => void;
   onManageDeck: (deckId: string) => void;
   onNewDeckForPlan: () => void;
   onRefresh: (nextProgression?: StudyProgression) => Promise<void>;
+}
+
+export function buildSheetContextFromPlan(
+  plan: StudyPlanItem,
+  phase: StudyPhaseItem,
+  session: StudySessionItem,
+): SessionSheetContext {
+  const idx = phase.sessions.findIndex((s) => s.id === session.id);
+  const prev = idx > 0 ? phase.sessions[idx - 1] : null;
+  const next =
+    idx >= 0 && idx + 1 < phase.sessions.length
+      ? phase.sessions[idx + 1]
+      : null;
+
+  const earlierSkills = Array.from(
+    new Set(
+      phase.sessions
+        .slice(0, Math.max(0, idx))
+        .flatMap((s) => s.content?.skills ?? []),
+    ),
+  );
+
+  return {
+    session,
+    phaseTitle: phase.title,
+    planTitle: plan.title,
+    planGoal: plan.goal,
+    locked: phase.status === "locked",
+    previousSessionTitle: prev?.title ?? null,
+    nextSessionTitle: next?.title ?? null,
+    earlierPhaseSkills: earlierSkills,
+  };
 }
 
 export function PhaseMapView({
   plan,
   onBack,
   onEditPlan,
+  onExportPack,
   onStartReview,
+  onStartSessionRunner,
   onManageDeck,
   onNewDeckForPlan,
   onRefresh,
@@ -59,15 +101,15 @@ export function PhaseMapView({
   const [phaseDialogOpen, setPhaseDialogOpen] = useState(false);
   const [editingPhase, setEditingPhase] = useState<StudyPhaseItem | null>(null);
 
-  const [sessionDialogPhaseId, setSessionDialogPhaseId] = useState<string | null>(
-    null,
-  );
+  const [editorPhaseId, setEditorPhaseId] = useState<string | null>(null);
   const [editingSession, setEditingSession] = useState<StudySessionItem | null>(
     null,
   );
 
-  const [activeSession, setActiveSession] =
-    useState<ActiveSessionTarget | null>(null);
+  const [sheetSessionId, setSheetSessionId] = useState<string | null>(null);
+  const [importSession, setImportSession] = useState<StudySessionItem | null>(
+    null,
+  );
 
   const [expandedDonePhases, setExpandedDonePhases] = useState<
     Record<string, boolean>
@@ -75,6 +117,33 @@ export function PhaseMapView({
   const [passingCheckpointId, setPassingCheckpointId] = useState<string | null>(
     null,
   );
+  const [creatingFixPhaseId, setCreatingFixPhaseId] = useState<string | null>(
+    null,
+  );
+
+  const activeSheetContext: SessionSheetContext | null = (() => {
+    if (!sheetSessionId) return null;
+    for (const ph of plan.phases) {
+      const found = ph.sessions.find((s) => s.id === sheetSessionId);
+      if (found) {
+        return buildSheetContextFromPlan(plan, ph, found);
+      }
+    }
+    return null;
+  })();
+
+  const editorPhaseSkills: string[] = (() => {
+    const targetPhaseId = editingSession?.phaseId ?? editorPhaseId;
+    const ph = plan.phases.find((p) => p.id === targetPhaseId);
+    if (!ph) return [];
+    return Array.from(
+      new Set(
+        ph.sessions
+          .filter((s) => s.id !== editingSession?.id)
+          .flatMap((s) => s.content?.skills ?? []),
+      ),
+    );
+  })();
 
   async function handleSavePhase(data: {
     title: string;
@@ -93,30 +162,15 @@ export function PhaseMapView({
     await onRefresh();
   }
 
-  async function handleSaveSession(data: {
-    title: string;
-    kind: StudySessionKind;
-    details: string | null;
-  }) {
-    if (editingSession) {
-      await api.updateStudySession(editingSession.id, data);
-    } else if (sessionDialogPhaseId) {
-      await api.createStudySession(sessionDialogPhaseId, data);
-    }
-    await onRefresh();
-  }
-
-  async function handleDeleteSession(sessionId: string) {
-    await api.deleteStudySession(sessionId);
-    await onRefresh();
-  }
-
-  async function handleCompleteSession(
-    sessionId: string,
-    notes: string | null,
-  ) {
+  async function handleQuickComplete(sessionId: string, notes: string | null) {
     const res = await api.completeStudySession(sessionId, notes);
     await onRefresh(res.progression);
+    return res;
+  }
+
+  async function handleAddStructure(sessionId: string) {
+    await api.updateStudySession(sessionId, { applyTemplate: true });
+    await onRefresh();
   }
 
   async function handlePassCheckpoint(phaseId: string) {
@@ -129,9 +183,22 @@ export function PhaseMapView({
     }
   }
 
+  async function handleCreateFixSession(phaseId: string, weakSkills: string[]) {
+    setCreatingFixPhaseId(phaseId);
+    try {
+      const created = await api.createStudyFixSession(phaseId, {
+        skills: weakSkills,
+      });
+      await onRefresh();
+      setSheetSessionId(created.id);
+    } finally {
+      setCreatingFixPhaseId(null);
+    }
+  }
+
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <button
           type="button"
           onClick={onBack}
@@ -142,6 +209,14 @@ export function PhaseMapView({
         </button>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void onExportPack(plan.id)}
+            className="btn-accent-outline inline-flex min-h-10 items-center gap-1.5 rounded-xl px-3 text-xs sm:text-sm"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Export
+          </button>
           <button
             type="button"
             onClick={onEditPlan}
@@ -194,6 +269,12 @@ export function PhaseMapView({
               <span>
                 {plan.completedPhases}/{plan.totalPhases} phases
               </span>
+              {plan.nextScheduleLabel && (
+                <>
+                  <span>·</span>
+                  <span>Next: {plan.nextScheduleLabel}</span>
+                </>
+              )}
               {plan.targetDate && (
                 <>
                   <span>·</span>
@@ -218,7 +299,9 @@ export function PhaseMapView({
               disabled={plan.cardsToReview === 0}
               className={cn(
                 "inline-flex min-h-10 items-center gap-2 rounded-xl px-3.5 text-xs font-medium sm:text-sm",
-                plan.cardsToReview > 0 ? "btn-accent" : "btn-accent-outline opacity-60",
+                plan.cardsToReview > 0
+                  ? "btn-accent"
+                  : "btn-accent-outline opacity-60",
               )}
             >
               <Layers className="h-4 w-4" />
@@ -270,7 +353,6 @@ export function PhaseMapView({
         </HoloCard>
       ) : (
         <div className="relative pl-5 sm:pl-7">
-          {/* Vertical path connector */}
           <div
             className="absolute bottom-6 left-[15px] top-5 w-0.5 sm:left-[23px]"
             style={{ background: "var(--color-border)" }}
@@ -282,20 +364,20 @@ export function PhaseMapView({
               const isDone = phase.status === "done";
               const isCurrent = phase.status === "current";
               const isLocked = phase.status === "locked";
-              const isExpanded = isCurrent || Boolean(expandedDonePhases[phase.id]);
+              const isExpanded =
+                isCurrent || Boolean(expandedDonePhases[phase.id]);
+              const readiness = phase.checkpointReadiness;
+              const hasFailedCp =
+                readiness?.latestCheckpointPassedThreshold === false;
 
               return (
                 <div key={phase.id} className="relative">
-                  {/* Level Node Circle */}
                   <div
                     className="font-data absolute -left-5 top-4 z-10 flex h-8 w-8 items-center justify-center rounded-full border-2 text-xs font-bold sm:-left-7"
                     style={{
-                      background: isDone
-                        ? planColor
-                        : "var(--color-surface)",
-                      borderColor: isDone || isCurrent
-                        ? planColor
-                        : "var(--color-border)",
+                      background: isDone ? planColor : "var(--color-surface)",
+                      borderColor:
+                        isDone || isCurrent ? planColor : "var(--color-border)",
                       color: isDone
                         ? "#09090b"
                         : isCurrent
@@ -347,7 +429,9 @@ export function PhaseMapView({
                                 background: isCurrent
                                   ? `color-mix(in srgb, ${planColor} 18%, transparent)`
                                   : "var(--color-surface-subtle)",
-                                color: isCurrent ? planColor : "var(--color-inverse)",
+                                color: isCurrent
+                                  ? planColor
+                                  : "var(--color-inverse)",
                               }}
                             >
                               {isDone
@@ -357,7 +441,8 @@ export function PhaseMapView({
                                   : "Locked"}
                             </span>
                             <span className="font-data text-xs opacity-55">
-                              {phase.completedSessions}/{phase.totalSessions} sessions
+                              {phase.completedSessions}/{phase.totalSessions}{" "}
+                              sessions
                             </span>
                           </div>
                           <h2 className="mt-1.5 text-base font-semibold sm:text-lg">
@@ -398,23 +483,12 @@ export function PhaseMapView({
                         ) : (
                           phase.sessions.map((sess, sIdx) => {
                             const done = Boolean(sess.completedAt);
+                            const firstObj = sess.content?.objectives?.[0];
                             return (
                               <button
                                 key={sess.id}
                                 type="button"
-                                onClick={() =>
-                                  setActiveSession({
-                                    id: sess.id,
-                                    title: sess.title,
-                                    kind: sess.kind,
-                                    details: sess.details,
-                                    phaseTitle: phase.title,
-                                    planTitle: plan.title,
-                                    completedAt: sess.completedAt,
-                                    notes: sess.notes,
-                                    locked: isLocked,
-                                  })
-                                }
+                                onClick={() => setSheetSessionId(sess.id)}
                                 className="flex w-full items-center gap-3 rounded-xl p-3 text-left transition-colors hover:bg-[var(--color-surface-subtle)]"
                                 style={{
                                   border: "1px solid var(--color-border)",
@@ -430,11 +504,16 @@ export function PhaseMapView({
                                       ? planColor
                                       : "var(--color-border)",
                                     background: done ? planColor : "transparent",
-                                    color: done ? "#09090b" : "var(--color-inverse)",
+                                    color: done
+                                      ? "#09090b"
+                                      : "var(--color-inverse)",
                                   }}
                                 >
                                   {done ? (
-                                    <Check className="h-3.5 w-3.5" strokeWidth={3} />
+                                    <Check
+                                      className="h-3.5 w-3.5"
+                                      strokeWidth={3}
+                                    />
                                   ) : (
                                     sIdx + 1
                                   )}
@@ -450,15 +529,30 @@ export function PhaseMapView({
                                     >
                                       {sess.title}
                                     </span>
+                                    {sess.inProgressAttemptId && (
+                                      <span className="font-data rounded bg-[var(--color-accent-surface)] px-1.5 py-0.5 text-[10px] font-semibold uppercase">
+                                        In progress
+                                      </span>
+                                    )}
                                   </div>
-                                  {sess.notes && (
+                                  {firstObj ? (
+                                    <p className="mt-0.5 truncate text-xs opacity-60">
+                                      {firstObj}
+                                    </p>
+                                  ) : sess.notes ? (
                                     <p className="mt-0.5 truncate text-xs opacity-55">
                                       Note: {sess.notes}
                                     </p>
-                                  )}
+                                  ) : null}
                                 </div>
 
-                                <SessionKindBadge kind={sess.kind} />
+                                <div className="flex shrink-0 items-center gap-2">
+                                  <span className="font-data hidden items-center gap-1 text-xs opacity-55 sm:inline-flex">
+                                    <Clock className="h-3 w-3" />
+                                    {sess.minutes ?? 60}m
+                                  </span>
+                                  <SessionKindBadge kind={sess.kind} />
+                                </div>
                               </button>
                             );
                           })
@@ -468,7 +562,7 @@ export function PhaseMapView({
                           type="button"
                           onClick={() => {
                             setEditingSession(null);
-                            setSessionDialogPhaseId(phase.id);
+                            setEditorPhaseId(phase.id);
                           }}
                           className="btn-accent-ghost flex min-h-10 w-full items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-medium"
                         >
@@ -481,7 +575,7 @@ export function PhaseMapView({
                     {/* Boss Checkpoint Node */}
                     {phase.endsWithCheckpoint && (
                       <div
-                        className="mt-4 flex flex-col gap-3 rounded-xl p-3.5 sm:flex-row sm:items-center sm:justify-between"
+                        className="mt-4 space-y-3 rounded-xl p-3.5"
                         style={{
                           background: phase.checkpointPassedAt
                             ? `color-mix(in srgb, ${planColor} 12%, transparent)`
@@ -495,45 +589,111 @@ export function PhaseMapView({
                           }`,
                         }}
                       >
-                        <div className="flex items-center gap-3">
-                          <div
-                            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
-                            style={{
-                              background: `color-mix(in srgb, ${planColor} 18%, transparent)`,
-                              color: planColor,
-                            }}
-                          >
-                            {phase.checkpointPassedAt ? (
-                              <ShieldCheck className="h-5 w-5" />
-                            ) : (
-                              <Crown className="h-5 w-5" />
-                            )}
+                        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                          <div className="flex items-start gap-3">
+                            <div
+                              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+                              style={{
+                                background: `color-mix(in srgb, ${planColor} 18%, transparent)`,
+                                color: planColor,
+                              }}
+                            >
+                              {phase.checkpointPassedAt ? (
+                                <ShieldCheck className="h-5 w-5" />
+                              ) : (
+                                <Crown className="h-5 w-5" />
+                              )}
+                            </div>
+                            <div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <p className="text-sm font-semibold">
+                                  Boss Checkpoint
+                                </p>
+                                {readiness && readiness.totalSkillsCount > 0 && (
+                                  <span
+                                    className="font-data rounded-md px-2 py-0.5 text-[11px] font-semibold"
+                                    style={{
+                                      background: "var(--color-surface)",
+                                      border: "1px solid var(--color-border)",
+                                    }}
+                                  >
+                                    {readiness.soloSkillsCount}/
+                                    {readiness.totalSkillsCount} skills Solo
+                                  </span>
+                                )}
+                              </div>
+
+                              <p className="mt-0.5 text-xs opacity-65">
+                                {phase.checkpointPassedAt
+                                  ? "Checkpoint passed · +100 XP earned"
+                                  : phase.canPassCheckpoint
+                                    ? "Checkpoint attempt passed threshold — mark passed to unlock next phase"
+                                    : phase.awaitingCheckpoint
+                                      ? `Finish a checkpoint attempt with ≥${Math.round(
+                                          CHECKPOINT_SOLO_THRESHOLD * 100,
+                                        )}% Solo and 0 Not yet`
+                                      : "Clear all phase sessions to challenge checkpoint"}
+                              </p>
+                            </div>
                           </div>
-                          <div>
-                            <p className="text-sm font-semibold">
-                              Boss Checkpoint
-                            </p>
-                            <p className="text-xs opacity-60">
-                              {phase.checkpointPassedAt
-                                ? "Checkpoint passed · +100 XP earned"
-                                : phase.awaitingCheckpoint
-                                  ? "All sessions cleared — prove mastery & mark passed"
-                                  : "Clear all phase sessions to challenge checkpoint"}
-                            </p>
-                          </div>
+
+                          {phase.awaitingCheckpoint && (
+                            <button
+                              type="button"
+                              disabled={
+                                !phase.canPassCheckpoint ||
+                                passingCheckpointId === phase.id
+                              }
+                              onClick={() => handlePassCheckpoint(phase.id)}
+                              className="btn-accent min-h-10 shrink-0 rounded-xl px-4 text-xs font-semibold sm:text-sm"
+                            >
+                              {passingCheckpointId === phase.id
+                                ? "Passing..."
+                                : "Mark passed (+100 XP)"}
+                            </button>
+                          )}
                         </div>
 
-                        {phase.awaitingCheckpoint && (
-                          <button
-                            type="button"
-                            disabled={passingCheckpointId === phase.id}
-                            onClick={() => handlePassCheckpoint(phase.id)}
-                            className="btn-accent min-h-10 shrink-0 rounded-xl px-4 text-xs font-semibold sm:text-sm"
+                        {hasFailedCp && !phase.checkpointPassedAt && (
+                          <div
+                            className="flex flex-col gap-2.5 rounded-xl p-3 sm:flex-row sm:items-center sm:justify-between"
+                            style={{
+                              background: "var(--color-surface)",
+                              border: "1px solid var(--color-border)",
+                            }}
                           >
-                            {passingCheckpointId === phase.id
-                              ? "Passing..."
-                              : "Mark passed (+100 XP)"}
-                          </button>
+                            <div className="min-w-0">
+                              <p
+                                className="text-xs font-semibold"
+                                style={{ color: "var(--color-expense)" }}
+                              >
+                                Latest checkpoint below threshold
+                              </p>
+                              {readiness.failedAttemptWeakSkills.length > 0 && (
+                                <p className="font-data mt-0.5 text-[11px] opacity-75">
+                                  Weak skills:{" "}
+                                  {readiness.failedAttemptWeakSkills.join(", ")}
+                                </p>
+                              )}
+                            </div>
+
+                            <button
+                              type="button"
+                              disabled={creatingFixPhaseId === phase.id}
+                              onClick={() =>
+                                void handleCreateFixSession(
+                                  phase.id,
+                                  readiness.failedAttemptWeakSkills,
+                                )
+                              }
+                              className="btn-accent-outline inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-medium"
+                            >
+                              <Wrench className="h-3.5 w-3.5" />
+                              {creatingFixPhaseId === phase.id
+                                ? "Creating..."
+                                : "Create fix session"}
+                            </button>
+                          </div>
                         )}
                       </div>
                     )}
@@ -556,39 +716,54 @@ export function PhaseMapView({
         onDelete={handleDeletePhase}
       />
 
-      <StudySessionFormDialog
-        open={sessionDialogPhaseId !== null || editingSession !== null}
+      <SessionSheet
+        context={activeSheetContext}
+        open={activeSheetContext !== null}
+        onOpenChange={(open) => {
+          if (!open) setSheetSessionId(null);
+        }}
+        onStartSession={(sess) => onStartSessionRunner(sess.id)}
+        onQuickComplete={handleQuickComplete}
+        onAddStructure={handleAddStructure}
+        onEditSession={(sess) => {
+          setSheetSessionId(null);
+          setEditingSession(sess);
+        }}
+        onOpenImportContent={(sess) => {
+          setSheetSessionId(null);
+          setImportSession(sess);
+        }}
+      />
+
+      <SessionEditorDialog
+        open={editorPhaseId !== null || editingSession !== null}
         onOpenChange={(open) => {
           if (!open) {
-            setSessionDialogPhaseId(null);
+            setEditorPhaseId(null);
             setEditingSession(null);
           }
         }}
         session={editingSession}
-        onSave={handleSaveSession}
-        onDelete={handleDeleteSession}
+        phaseId={editorPhaseId}
+        phaseSkills={editorPhaseSkills}
+        onSaved={async () => {
+          await onRefresh();
+        }}
+        onDeleted={async () => {
+          await onRefresh();
+        }}
       />
 
-      <StudySessionActionDialog
-        session={activeSession}
-        open={activeSession !== null}
+      <SessionContentImportDialog
+        session={importSession}
+        open={importSession !== null}
         onOpenChange={(open) => {
-          if (!open) setActiveSession(null);
+          if (!open) setImportSession(null);
         }}
-        onComplete={handleCompleteSession}
-        onEditRequest={
-          activeSession
-            ? () => {
-                const found = plan.phases
-                  .flatMap((p) => p.sessions)
-                  .find((s) => s.id === activeSession.id);
-                setActiveSession(null);
-                if (found) {
-                  setEditingSession(found);
-                }
-              }
-            : undefined
-        }
+        onImported={async (updated) => {
+          await onRefresh();
+          setSheetSessionId(updated.id);
+        }}
       />
     </div>
   );

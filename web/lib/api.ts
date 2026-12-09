@@ -209,6 +209,7 @@ export interface DailyCheckinResponse {
   date: string;
   checkin: DailyCheckin | null;
   spendingLogged: boolean;
+  completedStudySessions?: string[];
 }
 
 export interface AvailableHabit {
@@ -315,6 +316,185 @@ export const STUDY_SESSION_KINDS = [
 ] as const;
 export type StudySessionKind = (typeof STUDY_SESSION_KINDS)[number];
 
+export const STUDY_STEP_MODES = [
+  "read",
+  "watch",
+  "do",
+  "explain",
+  "test",
+  "compare",
+] as const;
+export type StudySessionStepMode = (typeof STUDY_STEP_MODES)[number];
+
+export const STUDY_MATERIAL_KINDS = [
+  "docs",
+  "article",
+  "video",
+  "course",
+  "exercise",
+  "repo",
+  "book",
+  "note",
+] as const;
+export type StudyMaterialKind = (typeof STUDY_MATERIAL_KINDS)[number];
+
+export type StudySessionMaterialRole = "required" | "optional";
+export type StudyDeliverableType = "link" | "text" | "none";
+
+export const CHECKPOINT_SOLO_THRESHOLD = 0.8;
+
+export interface StudyPlanSchedule {
+  days: number[];
+  time?: string;
+}
+
+export interface StudyWarmupPrompt {
+  q: string;
+  a: string;
+}
+
+export interface StudyWarmupFromDeck {
+  tags?: string[];
+  max: number;
+}
+
+export interface StudySessionWarmup {
+  minutes: number;
+  prompts: StudyWarmupPrompt[];
+  fromDeck?: StudyWarmupFromDeck;
+}
+
+export interface StudySessionStep {
+  title: string;
+  minutes: number;
+  mode: StudySessionStepMode;
+  body: string;
+  hint?: string;
+  materials?: number[];
+}
+
+export interface StudySessionDeliverable {
+  type: StudyDeliverableType;
+  prompt: string;
+  required: boolean;
+}
+
+export interface StudySessionRubricItem {
+  criterion: string;
+  skill?: string;
+}
+
+export interface StudySessionCardSeed {
+  front: string;
+  back: string;
+  tags?: string[];
+}
+
+export interface StudySessionContentV1 {
+  v: 1;
+  objectives: string[];
+  doneWhen: string[];
+  skills: string[];
+  outOfScope?: string[];
+  warmup?: StudySessionWarmup;
+  primer?: string;
+  steps: StudySessionStep[];
+  deliverable?: StudySessionDeliverable;
+  rubric?: StudySessionRubricItem[];
+  reflection?: string[];
+  reference?: string;
+  cardSeeds?: StudySessionCardSeed[];
+  draft?: boolean;
+}
+
+export interface StudySessionMaterialLink {
+  id: string;
+  materialId: string;
+  role: StudySessionMaterialRole;
+  scope: string | null;
+  order: number;
+  title: string;
+  url: string | null;
+  kind: StudyMaterialKind;
+  source: string | null;
+  minutes: number | null;
+  notes: string | null;
+  archivedAt: string | null;
+}
+
+export interface StudyMaterialUsage {
+  sessionId: string;
+  sessionTitle: string;
+  sessionKind: StudySessionKind;
+  phaseId: string;
+  phaseTitle: string;
+  planId: string;
+  planTitle: string;
+  role: StudySessionMaterialRole;
+  scope: string | null;
+}
+
+export interface StudyMaterialItem {
+  id: string;
+  title: string;
+  url: string | null;
+  kind: StudyMaterialKind;
+  source: string | null;
+  minutes: number | null;
+  notes: string | null;
+  archivedAt: string | null;
+  createdAt: string;
+  usedInSessions: StudyMaterialUsage[];
+}
+
+export interface StudyAttemptStepState {
+  done: boolean;
+  minutes: number;
+  hintShown: boolean;
+}
+
+export interface StudyAttemptRubricScore {
+  criterion: string;
+  skill?: string;
+  score: 0 | 1 | 2;
+}
+
+export interface StudySessionAttemptItem {
+  id: string;
+  sessionId: string;
+  startedAt: string;
+  finishedAt: string | null;
+  status: "in_progress" | "finished" | "abandoned";
+  minutesSpent: number | null;
+  stepState: StudyAttemptStepState[];
+  warmupResults: Record<string, unknown> | null;
+  aiUsed: boolean;
+  deliverable: { url?: string; text?: string } | null;
+  deliverableSubmitted: boolean;
+  rubricScores: StudyAttemptRubricScore[] | null;
+  rubricSummary: {
+    solo: number;
+    withHelp: number;
+    notYet: number;
+    total: number;
+  } | null;
+  hintsUsed: number;
+  confidenceBefore: number | null;
+  confidenceAfter: number | null;
+  reflection: string | null;
+  cardsCreated: number;
+}
+
+export interface StudyPhaseCheckpointReadiness {
+  threshold: number;
+  skills: Array<{ skill: string; bestScore: 0 | 1 | 2 | null }>;
+  soloSkillsCount: number;
+  totalSkillsCount: number;
+  hasQualifyingCheckpointAttempt: boolean;
+  latestCheckpointPassedThreshold: boolean | null;
+  failedAttemptWeakSkills: string[];
+}
+
 export interface StudyProgression {
   reviewXp: number;
   sessionXp: number;
@@ -335,12 +515,22 @@ export interface StudyProgression {
 export interface StudySessionItem {
   id: string;
   phaseId: string;
+  phaseTitle?: string;
+  planId?: string;
+  planTitle?: string;
+  planGoal?: string;
+  unlocked?: boolean;
   order: number;
   title: string;
   details: string | null;
   kind: StudySessionKind;
+  minutes: number;
+  content: StudySessionContentV1 | null;
   completedAt: string | null;
   notes: string | null;
+  inProgressAttemptId?: string | null;
+  materials?: StudySessionMaterialLink[];
+  attempts?: StudySessionAttemptItem[];
 }
 
 export interface StudyPhaseItem {
@@ -354,6 +544,8 @@ export interface StudyPhaseItem {
   unlocked: boolean;
   isComplete: boolean;
   awaitingCheckpoint: boolean;
+  canPassCheckpoint: boolean;
+  checkpointReadiness: StudyPhaseCheckpointReadiness;
   totalSessions: number;
   completedSessions: number;
   sessions: StudySessionItem[];
@@ -383,6 +575,9 @@ export interface StudyPlanNextSession {
   title: string;
   details: string | null;
   kind: StudySessionKind;
+  minutes: number;
+  firstObjective: string | null;
+  inProgressAttemptId: string | null;
 }
 
 export interface StudyPlanItem {
@@ -392,6 +587,8 @@ export interface StudyPlanItem {
   targetDate: string | null;
   color: string;
   icon: string;
+  schedule: StudyPlanSchedule | null;
+  nextScheduleLabel: string | null;
   linkedHabitId: string | null;
   linkedHabit: {
     id: string;
@@ -423,6 +620,7 @@ export interface StudyOverview {
   today: string;
   timezone: string;
   progression: StudyProgression;
+  materialsCount: number;
   plans: StudyPlanItem[];
   decks: StudyDeckSummary[];
 }
@@ -487,6 +685,7 @@ export const apiPaths = {
   plannedQueue: "/planned-transactions/queue",
   studyOverview: "/study/overview",
   studyDecks: "/study/decks",
+  studyMaterials: "/study/materials",
 } as const;
 
 export const api = {
@@ -817,6 +1016,7 @@ export const api = {
     color?: string;
     icon?: string;
     linkedHabitId?: string | null;
+    schedule?: StudyPlanSchedule | null;
   }) =>
     request<{ id: string }>("/study/plans", {
       method: "POST",
@@ -832,12 +1032,29 @@ export const api = {
       color?: string;
       icon?: string;
       linkedHabitId?: string | null;
+      schedule?: StudyPlanSchedule | null;
       archive?: boolean;
     },
   ) =>
     request<{ id: string }>(`/study/plans/${planId}`, {
       method: "PATCH",
       body: JSON.stringify(data),
+    }),
+
+  exportStudyPlanPack: (planId: string) =>
+    request<Record<string, unknown>>(`/study/plans/${planId}/export-pack`),
+
+  importStudyPlanPack: (pack: Record<string, unknown>) =>
+    request<{
+      planId: string;
+      title: string;
+      phasesCreated: number;
+      sessionsCreated: number;
+      materialsUpserted: number;
+      cardsAdded: number;
+    }>("/study/plans/import-pack", {
+      method: "POST",
+      body: JSON.stringify({ pack }),
     }),
 
   createStudyPhase: (
@@ -871,12 +1088,28 @@ export const api = {
       method: "POST",
     }),
 
+  createStudyFixSession: (
+    phaseId: string,
+    data?: { skills?: string[]; title?: string; minutes?: number },
+  ) =>
+    request<StudySessionItem>(`/study/phases/${phaseId}/fix-session`, {
+      method: "POST",
+      body: JSON.stringify(data ?? {}),
+    }),
+
+  getStudySession: (sessionId: string) =>
+    request<StudySessionItem>(`/study/sessions/${sessionId}`),
+
   createStudySession: (
     phaseId: string,
     data: {
       title: string;
       kind: StudySessionKind;
       details?: string | null;
+      minutes?: number;
+      content?: StudySessionContentV1 | Record<string, unknown> | null;
+      materials?: Array<Record<string, unknown>>;
+      prefillSkills?: string[];
       order?: number;
     },
   ) =>
@@ -892,6 +1125,10 @@ export const api = {
       kind?: StudySessionKind;
       details?: string | null;
       notes?: string | null;
+      minutes?: number;
+      content?: StudySessionContentV1 | Record<string, unknown> | null;
+      materials?: Array<Record<string, unknown>>;
+      applyTemplate?: boolean;
       order?: number;
     },
   ) =>
@@ -899,6 +1136,23 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify(data),
     }),
+
+  importStudySessionContent: (
+    sessionId: string,
+    data: {
+      content: Record<string, unknown>;
+      materials?: Array<Record<string, unknown>>;
+      minutes?: number;
+      mode?: "replace" | "merge";
+    },
+  ) =>
+    request<{ session: StudySessionItem; warnings: string[] }>(
+      `/study/sessions/${sessionId}/import-content`,
+      {
+        method: "POST",
+        body: JSON.stringify(data),
+      },
+    ),
 
   deleteStudySession: (sessionId: string) =>
     request<void>(`/study/sessions/${sessionId}`, {
@@ -908,11 +1162,141 @@ export const api = {
   completeStudySession: (sessionId: string, notes?: string | null) =>
     request<{
       session: StudySessionItem;
+      attemptId?: string | null;
       habitCompleted: string | null;
       progression: StudyProgression;
     }>(`/study/sessions/${sessionId}/complete`, {
       method: "POST",
       body: JSON.stringify({ notes }),
+    }),
+
+  startOrResumeStudyAttempt: (sessionId: string) =>
+    request<{
+      resumed: boolean;
+      attempt: StudySessionAttemptItem;
+      warmupDeckCards: StudyCardItem[];
+      session: StudySessionItem;
+    }>(`/study/sessions/${sessionId}/attempts`, {
+      method: "POST",
+    }),
+
+  updateStudyAttempt: (
+    attemptId: string,
+    data: {
+      confidenceBefore?: number | null;
+      confidenceAfter?: number | null;
+      warmupResults?: Record<string, unknown> | null;
+      stepState?: StudyAttemptStepState[];
+      aiUsed?: boolean;
+      deliverable?: { url?: string; text?: string } | null;
+      rubricScores?: StudyAttemptRubricScore[] | null;
+      reflection?: string | null;
+      minutesSpent?: number | null;
+    },
+  ) =>
+    request<StudySessionAttemptItem>(`/study/attempts/${attemptId}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
+
+  finishStudyAttempt: (
+    attemptId: string,
+    data?: {
+      confidenceBefore?: number | null;
+      confidenceAfter?: number | null;
+      warmupResults?: Record<string, unknown> | null;
+      stepState?: StudyAttemptStepState[];
+      aiUsed?: boolean;
+      deliverable?: { url?: string; text?: string } | null;
+      rubricScores?: StudyAttemptRubricScore[] | null;
+      reflection?: string | null;
+      minutesSpent?: number | null;
+    },
+  ) =>
+    request<{
+      attempt: StudySessionAttemptItem;
+      sessionCompletedFirstTime: boolean;
+      xpEarned: number;
+      habitCompleted: string | null;
+      progression: StudyProgression;
+    }>(`/study/attempts/${attemptId}/finish`, {
+      method: "POST",
+      body: JSON.stringify(data ?? {}),
+    }),
+
+  abandonStudyAttempt: (attemptId: string) =>
+    request<StudySessionAttemptItem>(`/study/attempts/${attemptId}/abandon`, {
+      method: "POST",
+    }),
+
+  addStudySessionCards: (
+    sessionId: string,
+    data: {
+      attemptId?: string;
+      cards?: Array<{ front: string; back: string; tags?: string[] }>;
+      useCardSeeds?: boolean;
+    },
+  ) =>
+    request<{
+      deckId: string;
+      deckTitle: string;
+      deckCreated: boolean;
+      added: number;
+      duplicatesSkipped: number;
+      cardsCreatedTotal: number | null;
+    }>(`/study/sessions/${sessionId}/cards`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  getStudyMaterials: (params?: {
+    q?: string;
+    kind?: string;
+    includeArchived?: boolean;
+  }) => {
+    const search = new URLSearchParams();
+    if (params?.q) search.set("q", params.q);
+    if (params?.kind) search.set("kind", params.kind);
+    if (params?.includeArchived) search.set("includeArchived", "true");
+    const qs = search.toString();
+    return request<StudyMaterialItem[]>(
+      `${apiPaths.studyMaterials}${qs ? `?${qs}` : ""}`,
+    );
+  },
+
+  createStudyMaterial: (data: {
+    title: string;
+    url?: string | null;
+    kind: StudyMaterialKind;
+    source?: string | null;
+    minutes?: number | null;
+    notes?: string | null;
+  }) =>
+    request<StudyMaterialItem>(apiPaths.studyMaterials, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  updateStudyMaterial: (
+    materialId: string,
+    data: {
+      title?: string;
+      url?: string | null;
+      kind?: StudyMaterialKind;
+      source?: string | null;
+      minutes?: number | null;
+      notes?: string | null;
+      archived?: boolean;
+    },
+  ) =>
+    request<StudyMaterialItem>(`/study/materials/${materialId}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
+
+  deleteStudyMaterial: (materialId: string) =>
+    request<void>(`/study/materials/${materialId}`, {
+      method: "DELETE",
     }),
 
   getStudyDecks: () => request<StudyDeckSummary[]>(apiPaths.studyDecks),

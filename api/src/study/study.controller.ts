@@ -14,16 +14,24 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/types/auth-user';
 import {
+  AddSessionCardsDto,
   CompleteStudySessionDto,
   CreateCardDto,
   CreateDeckDto,
+  CreateFixSessionDto,
+  CreateStudyMaterialDto,
   CreateStudyPhaseDto,
   CreateStudyPlanDto,
   CreateStudySessionDto,
+  FinishStudyAttemptDto,
   ImportCardsDto,
+  ImportSessionContentDto,
+  ImportStudyPackDto,
   ReviewCardDto,
   UpdateCardDto,
   UpdateDeckDto,
+  UpdateStudyAttemptDto,
+  UpdateStudyMaterialDto,
   UpdateStudyPhaseDto,
   UpdateStudyPlanDto,
   UpdateStudySessionDto,
@@ -48,6 +56,26 @@ export class StudyController {
   @ApiOperation({ summary: 'Create a study plan' })
   createPlan(@CurrentUser() user: AuthUser, @Body() dto: CreateStudyPlanDto) {
     return this.studyService.createPlan(user.id, dto);
+  }
+
+  @Post('plans/import-pack')
+  @ApiOperation({
+    summary:
+      'Import a whole study plan pack (plan, phases, sessions, materials, cards)',
+  })
+  importPlanPack(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: ImportStudyPackDto,
+  ) {
+    return this.studyService.importPlanPack(user.id, dto.pack);
+  }
+
+  @Get('plans/:id/export-pack')
+  @ApiOperation({
+    summary: 'Export a whole study plan pack as portable JSON',
+  })
+  exportPlanPack(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.studyService.exportPlanPack(user.id, id);
   }
 
   @Patch('plans/:id')
@@ -93,6 +121,18 @@ export class StudyController {
     return this.studyService.passCheckpoint(user.id, id);
   }
 
+  @Post('phases/:id/fix-session')
+  @ApiOperation({
+    summary: 'Append a rebuild fix session prefilled with weak skills',
+  })
+  createFixSession(
+    @CurrentUser() user: AuthUser,
+    @Param('id') phaseId: string,
+    @Body() dto: CreateFixSessionDto,
+  ) {
+    return this.studyService.createFixSession(user.id, phaseId, dto);
+  }
+
   @Post('phases/:id/sessions')
   @ApiOperation({ summary: 'Add a session to a phase ladder' })
   createSession(
@@ -101,6 +141,15 @@ export class StudyController {
     @Body() dto: CreateStudySessionDto,
   ) {
     return this.studyService.createSession(user.id, phaseId, dto);
+  }
+
+  @Get('sessions/:id')
+  @ApiOperation({
+    summary:
+      'Get a study session with structured content, materials, and attempts',
+  })
+  getSession(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.studyService.getSessionDetail(user.id, id);
   }
 
   @Patch('sessions/:id')
@@ -113,6 +162,19 @@ export class StudyController {
     return this.studyService.updateSession(user.id, id, dto);
   }
 
+  @Post('sessions/:id/import-content')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Validate and replace or merge structured v1 session content',
+  })
+  importSessionContent(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: ImportSessionContentDto,
+  ) {
+    return this.studyService.importSessionContent(user.id, id, dto);
+  }
+
   @Delete('sessions/:id')
   @ApiOperation({ summary: 'Delete a study session' })
   deleteSession(@CurrentUser() user: AuthUser, @Param('id') id: string) {
@@ -121,13 +183,117 @@ export class StudyController {
 
   @Post('sessions/:id/complete')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Mark a study session done (with optional notes)' })
+  @ApiOperation({
+    summary:
+      'Quick-complete a study session (creates a minimal finished attempt)',
+  })
   completeSession(
     @CurrentUser() user: AuthUser,
     @Param('id') id: string,
     @Body() dto: CompleteStudySessionDto,
   ) {
     return this.studyService.completeSession(user.id, id, dto);
+  }
+
+  @Post('sessions/:id/attempts')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Start or resume the single in-progress attempt for a session',
+  })
+  startOrResumeAttempt(
+    @CurrentUser() user: AuthUser,
+    @Param('id') sessionId: string,
+  ) {
+    return this.studyService.startOrResumeAttempt(user.id, sessionId);
+  }
+
+  @Post('sessions/:id/cards')
+  @ApiOperation({
+    summary:
+      'Add quick cards or cardSeeds to the plan deck tagged with s:<id8> and skills',
+  })
+  addSessionCards(
+    @CurrentUser() user: AuthUser,
+    @Param('id') sessionId: string,
+    @Body() dto: AddSessionCardsDto,
+  ) {
+    return this.studyService.addSessionCards(user.id, sessionId, dto);
+  }
+
+  @Patch('attempts/:id')
+  @ApiOperation({ summary: 'Save runner step/stage progress on an attempt' })
+  updateAttempt(
+    @CurrentUser() user: AuthUser,
+    @Param('id') attemptId: string,
+    @Body() dto: UpdateStudyAttemptDto,
+  ) {
+    return this.studyService.updateAttempt(user.id, attemptId, dto);
+  }
+
+  @Post('attempts/:id/finish')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Finish a study session attempt, trigger habit hooks, and compute XP',
+  })
+  finishAttempt(
+    @CurrentUser() user: AuthUser,
+    @Param('id') attemptId: string,
+    @Body() dto: FinishStudyAttemptDto,
+  ) {
+    return this.studyService.finishAttempt(user.id, attemptId, dto);
+  }
+
+  @Post('attempts/:id/abandon')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Abandon an in-progress attempt' })
+  abandonAttempt(
+    @CurrentUser() user: AuthUser,
+    @Param('id') attemptId: string,
+  ) {
+    return this.studyService.abandonAttempt(user.id, attemptId);
+  }
+
+  @Get('materials')
+  @ApiOperation({
+    summary: 'List study materials library with search and session usage',
+  })
+  getMaterials(
+    @CurrentUser() user: AuthUser,
+    @Query('q') q?: string,
+    @Query('kind') kind?: string,
+    @Query('includeArchived') includeArchived?: string,
+  ) {
+    return this.studyService.getMaterials(user.id, {
+      q,
+      kind,
+      includeArchived: includeArchived === 'true',
+    });
+  }
+
+  @Post('materials')
+  @ApiOperation({ summary: 'Create or upsert a study material in the library' })
+  createMaterial(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: CreateStudyMaterialDto,
+  ) {
+    return this.studyService.createOrUpsertMaterial(user.id, dto);
+  }
+
+  @Patch('materials/:id')
+  @ApiOperation({ summary: 'Update or archive/unarchive a study material' })
+  updateMaterial(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: UpdateStudyMaterialDto,
+  ) {
+    return this.studyService.updateMaterial(user.id, id, dto);
+  }
+
+  @Delete('materials/:id')
+  @ApiOperation({ summary: 'Delete a study material' })
+  deleteMaterial(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.studyService.deleteMaterial(user.id, id);
   }
 
   @Get('decks')

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Archive, Check, Trash2 } from "lucide-react";
+import { Archive, Check, Download, Trash2 } from "lucide-react";
 import { CollapsibleIconPicker } from "@/components/collapsible-icon-picker";
 import { MarkdownContent } from "@/components/study/markdown-content";
 import { ToggleSwitch } from "@/components/toggle-switch";
@@ -19,6 +19,7 @@ import {
   type StudyDeckSummary,
   type StudyPhaseItem,
   type StudyPlanItem,
+  type StudyPlanSchedule,
   type StudySessionItem,
   type StudySessionKind,
 } from "@/lib/api";
@@ -74,6 +75,7 @@ export interface StudyPlanFormValues {
   color: string;
   icon: string;
   linkedHabitId: string;
+  schedule: StudyPlanSchedule | null;
 }
 
 interface StudyPlanDialogProps {
@@ -84,7 +86,18 @@ interface StudyPlanDialogProps {
   defaultColor: string;
   onSave: (values: StudyPlanFormValues) => Promise<void>;
   onArchive?: (planId: string) => Promise<void>;
+  onExportPack?: (planId: string) => Promise<void>;
 }
+
+const WEEKDAY_LABELS = [
+  { d: 0, label: "Sun" },
+  { d: 1, label: "Mon" },
+  { d: 2, label: "Tue" },
+  { d: 3, label: "Wed" },
+  { d: 4, label: "Thu" },
+  { d: 5, label: "Fri" },
+  { d: 6, label: "Sat" },
+] as const;
 
 function StudyPlanFormInner({
   plan,
@@ -92,6 +105,7 @@ function StudyPlanFormInner({
   defaultColor,
   onSave,
   onArchive,
+  onExportPack,
   onClose,
 }: {
   plan?: StudyPlanItem | null;
@@ -99,6 +113,7 @@ function StudyPlanFormInner({
   defaultColor: string;
   onSave: (values: StudyPlanFormValues) => Promise<void>;
   onArchive?: (planId: string) => Promise<void>;
+  onExportPack?: (planId: string) => Promise<void>;
   onClose: () => void;
 }) {
   const mode = useThemeStore((s) => s.mode);
@@ -110,6 +125,12 @@ function StudyPlanFormInner({
     plan?.icon && isHabitIconId(plan.icon) ? plan.icon : "graduation-cap",
   );
   const [linkedHabitId, setLinkedHabitId] = useState(plan?.linkedHabitId ?? "");
+  const [scheduleDays, setScheduleDays] = useState<number[]>(
+    plan?.schedule?.days ?? [],
+  );
+  const [scheduleTime, setScheduleTime] = useState(
+    plan?.schedule?.time ?? "08:00",
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -124,6 +145,14 @@ function StudyPlanFormInner({
     setSaving(true);
     setError(null);
     try {
+      const schedule: StudyPlanSchedule | null =
+        scheduleDays.length > 0
+          ? {
+              days: [...scheduleDays].sort((a, b) => a - b),
+              ...(scheduleTime.trim() ? { time: scheduleTime.trim() } : {}),
+            }
+          : null;
+
       await onSave({
         title: title.trim(),
         goal: goal.trim(),
@@ -131,6 +160,7 @@ function StudyPlanFormInner({
         color,
         icon,
         linkedHabitId,
+        schedule,
       });
       onClose();
     } catch (err) {
@@ -211,6 +241,59 @@ function StudyPlanFormInner({
         </div>
       </div>
 
+      {/* Optional study schedule */}
+      <div className="space-y-2">
+        <div className="flex items-center justify-between">
+          <Label>Session schedule (optional)</Label>
+          {scheduleDays.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setScheduleDays([])}
+              className="text-[11px] opacity-60 hover:opacity-100"
+            >
+              Clear
+            </button>
+          )}
+        </div>
+        <div className="grid grid-cols-7 gap-1">
+          {WEEKDAY_LABELS.map((w) => {
+            const active = scheduleDays.includes(w.d);
+            return (
+              <button
+                key={w.d}
+                type="button"
+                onClick={() =>
+                  setScheduleDays((prev) =>
+                    prev.includes(w.d)
+                      ? prev.filter((x) => x !== w.d)
+                      : [...prev, w.d],
+                  )
+                }
+                className={cn(
+                  "min-h-8 rounded-lg border text-xs font-medium",
+                  active
+                    ? "chip-active"
+                    : "border-[var(--color-border)] opacity-65",
+                )}
+              >
+                {w.label}
+              </button>
+            );
+          })}
+        </div>
+        {scheduleDays.length > 0 && (
+          <div className="flex items-center gap-2">
+            <span className="text-xs opacity-65">Time</span>
+            <Input
+              type="time"
+              value={scheduleTime}
+              onChange={(e) => setScheduleTime(e.target.value)}
+              className="font-data h-8 w-32"
+            />
+          </div>
+        )}
+      </div>
+
       <div className="space-y-2">
         <Label>Color</Label>
         <div className="grid grid-cols-9 gap-1.5">
@@ -253,21 +336,32 @@ function StudyPlanFormInner({
         </p>
       )}
 
-      <div className="flex items-center justify-between gap-2 pt-2">
-        {plan && onArchive ? (
-          <button
-            type="button"
-            disabled={saving}
-            onClick={handleArchive}
-            className="btn-accent-outline inline-flex min-h-10 items-center gap-1.5 rounded-xl px-3 text-xs font-medium"
-            style={{ color: "var(--color-expense)" }}
-          >
-            <Archive className="h-3.5 w-3.5" />
-            Archive
-          </button>
-        ) : (
-          <div />
-        )}
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+        <div className="flex items-center gap-1.5">
+          {plan && onArchive && (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={handleArchive}
+              className="btn-accent-outline inline-flex min-h-10 items-center gap-1.5 rounded-xl px-3 text-xs font-medium"
+              style={{ color: "var(--color-expense)" }}
+            >
+              <Archive className="h-3.5 w-3.5" />
+              Archive
+            </button>
+          )}
+          {plan && onExportPack && (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void onExportPack(plan.id)}
+              className="btn-accent-outline inline-flex min-h-10 items-center gap-1.5 rounded-xl px-3 text-xs font-medium"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Export pack
+            </button>
+          )}
+        </div>
 
         <div className="flex items-center gap-2">
           <button
@@ -298,6 +392,7 @@ export function StudyPlanDialog({
   defaultColor,
   onSave,
   onArchive,
+  onExportPack,
 }: StudyPlanDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -313,6 +408,7 @@ export function StudyPlanDialog({
             defaultColor={defaultColor}
             onSave={onSave}
             onArchive={onArchive}
+            onExportPack={onExportPack}
             onClose={() => onOpenChange(false)}
           />
         )}

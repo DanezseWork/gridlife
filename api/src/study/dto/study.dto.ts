@@ -6,6 +6,7 @@ import {
   IsIn,
   IsInt,
   IsNotEmpty,
+  IsObject,
   IsOptional,
   IsString,
   Matches,
@@ -14,6 +15,10 @@ import {
   Min,
   ValidateIf,
 } from 'class-validator';
+import {
+  STUDY_MATERIAL_KINDS,
+  type StudyMaterialKind,
+} from '../session-content.validator';
 
 export const STUDY_SESSION_KINDS = [
   'build',
@@ -59,6 +64,14 @@ export class CreateStudyPlanDto {
   @ValidateIf((_, v) => v !== null && v !== undefined)
   @IsString()
   linkedHabitId?: string | null;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    example: { days: [1, 5], time: '08:00' },
+  })
+  @ValidateIf((_, v) => v !== null && v !== undefined)
+  @IsObject()
+  schedule?: Record<string, unknown> | null;
 }
 
 export class UpdateStudyPlanDto {
@@ -96,6 +109,11 @@ export class UpdateStudyPlanDto {
   @ValidateIf((_, v) => v !== null && v !== undefined)
   @IsString()
   linkedHabitId?: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  @ValidateIf((_, v) => v !== null && v !== undefined)
+  @IsObject()
+  schedule?: Record<string, unknown> | null;
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -142,6 +160,28 @@ export class UpdateStudyPhaseDto {
   endsWithCheckpoint?: boolean;
 }
 
+export class CreateFixSessionDto {
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  skills?: string[];
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  title?: string;
+
+  @ApiPropertyOptional({ default: 60 })
+  @IsOptional()
+  @IsInt()
+  @Min(10)
+  @Max(480)
+  minutes?: number;
+}
+
 export class CreateStudySessionDto {
   @ApiProperty({ example: 'Build a window-function leaderboard query' })
   @IsString()
@@ -159,6 +199,32 @@ export class CreateStudySessionDto {
   @IsString()
   @MaxLength(4000)
   details?: string | null;
+
+  @ApiPropertyOptional({ default: 60 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(480)
+  minutes?: number;
+
+  @ApiPropertyOptional({ nullable: true })
+  @ValidateIf((_, v) => v !== null && v !== undefined)
+  @IsObject()
+  content?: Record<string, unknown> | null;
+
+  @ApiPropertyOptional({ type: [Object] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(30)
+  @IsObject({ each: true })
+  materials?: Array<Record<string, unknown>>;
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  prefillSkills?: string[];
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -197,7 +263,56 @@ export class UpdateStudySessionDto {
   @IsOptional()
   @IsInt()
   @Min(1)
+  @Max(480)
+  minutes?: number;
+
+  @ApiPropertyOptional({ nullable: true })
+  @ValidateIf((_, v) => v !== null && v !== undefined)
+  @IsObject()
+  content?: Record<string, unknown> | null;
+
+  @ApiPropertyOptional({ type: [Object] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(30)
+  @IsObject({ each: true })
+  materials?: Array<Record<string, unknown>>;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  applyTemplate?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsInt()
+  @Min(1)
   order?: number;
+}
+
+export class ImportSessionContentDto {
+  @ApiProperty()
+  @IsObject()
+  content: Record<string, unknown>;
+
+  @ApiPropertyOptional({ type: [Object] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(30)
+  @IsObject({ each: true })
+  materials?: Array<Record<string, unknown>>;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(480)
+  minutes?: number;
+
+  @ApiPropertyOptional({ enum: ['replace', 'merge'], default: 'replace' })
+  @IsOptional()
+  @IsIn(['replace', 'merge'])
+  mode?: 'replace' | 'merge';
 }
 
 export class CompleteStudySessionDto {
@@ -206,6 +321,177 @@ export class CompleteStudySessionDto {
   @IsString()
   @MaxLength(4000)
   notes?: string | null;
+}
+
+export class CreateStudyMaterialDto {
+  @ApiProperty({ example: 'PostgreSQL 17 Documentation — Joins' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(300)
+  title: string;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    example: 'https://www.postgresql.org/docs/current/tutorial-join.html',
+  })
+  @ValidateIf((_, v) => v !== null && v !== undefined)
+  @IsString()
+  @MaxLength(2000)
+  url?: string | null;
+
+  @ApiProperty({ enum: STUDY_MATERIAL_KINDS, example: 'docs' })
+  @IsString()
+  @IsIn(STUDY_MATERIAL_KINDS)
+  kind: StudyMaterialKind;
+
+  @ApiPropertyOptional({ nullable: true, example: 'postgresql.org' })
+  @ValidateIf((_, v) => v !== null && v !== undefined)
+  @IsString()
+  @MaxLength(200)
+  source?: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  @ValidateIf((_, v) => v !== null && v !== undefined)
+  @IsInt()
+  @Min(1)
+  @Max(6000)
+  minutes?: number | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  @ValidateIf((_, v) => v !== null && v !== undefined)
+  @IsString()
+  @MaxLength(8000)
+  notes?: string | null;
+}
+
+export class UpdateStudyMaterialDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(300)
+  title?: string;
+
+  @ApiPropertyOptional({ nullable: true })
+  @ValidateIf((_, v) => v !== null && v !== undefined)
+  @IsString()
+  @MaxLength(2000)
+  url?: string | null;
+
+  @ApiPropertyOptional({ enum: STUDY_MATERIAL_KINDS })
+  @IsOptional()
+  @IsString()
+  @IsIn(STUDY_MATERIAL_KINDS)
+  kind?: StudyMaterialKind;
+
+  @ApiPropertyOptional({ nullable: true })
+  @ValidateIf((_, v) => v !== null && v !== undefined)
+  @IsString()
+  @MaxLength(200)
+  source?: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  @ValidateIf((_, v) => v !== null && v !== undefined)
+  @IsInt()
+  @Min(1)
+  @Max(6000)
+  minutes?: number | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  @ValidateIf((_, v) => v !== null && v !== undefined)
+  @IsString()
+  @MaxLength(8000)
+  notes?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  archived?: boolean;
+}
+
+export class UpdateStudyAttemptDto {
+  @ApiPropertyOptional({ nullable: true })
+  @ValidateIf((_, v) => v !== null && v !== undefined)
+  @IsInt()
+  @Min(1)
+  @Max(5)
+  confidenceBefore?: number | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  @ValidateIf((_, v) => v !== null && v !== undefined)
+  @IsInt()
+  @Min(1)
+  @Max(5)
+  confidenceAfter?: number | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  @ValidateIf((_, v) => v !== null && v !== undefined)
+  @IsObject()
+  warmupResults?: Record<string, unknown> | null;
+
+  @ApiPropertyOptional({ type: [Object] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsObject({ each: true })
+  stepState?: Array<Record<string, unknown>>;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  aiUsed?: boolean;
+
+  @ApiPropertyOptional({ nullable: true })
+  @ValidateIf((_, v) => v !== null && v !== undefined)
+  @IsObject()
+  deliverable?: Record<string, unknown> | null;
+
+  @ApiPropertyOptional({ nullable: true, type: [Object] })
+  @ValidateIf((_, v) => v !== null && v !== undefined)
+  @IsArray()
+  @ArrayMaxSize(30)
+  @IsObject({ each: true })
+  rubricScores?: Array<Record<string, unknown>> | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  @ValidateIf((_, v) => v !== null && v !== undefined)
+  @IsString()
+  @MaxLength(8000)
+  reflection?: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  @ValidateIf((_, v) => v !== null && v !== undefined)
+  @IsInt()
+  @Min(0)
+  @Max(1440)
+  minutesSpent?: number | null;
+}
+
+export class FinishStudyAttemptDto extends UpdateStudyAttemptDto {}
+
+export class AddSessionCardsDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  attemptId?: string;
+
+  @ApiPropertyOptional({ type: [Object] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @IsObject({ each: true })
+  cards?: Array<Record<string, unknown>>;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  useCardSeeds?: boolean;
+}
+
+export class ImportStudyPackDto {
+  @ApiProperty()
+  @IsObject()
+  pack: Record<string, unknown>;
 }
 
 export class CreateDeckDto {

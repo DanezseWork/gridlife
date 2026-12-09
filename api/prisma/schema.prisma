@@ -21,6 +21,7 @@ model User {
   plannedTransactions PlannedTransaction[]
   dailyCheckins       DailyCheckin[]
   studyPlans          StudyPlan[]
+  studyMaterials      StudyMaterial[]
   decks               Deck[]
   settings            UserSettings?
 }
@@ -212,6 +213,7 @@ model StudyPlan {
   targetDate    DateTime?    @db.Date
   color         String       @default("#00ffff")
   icon          String       @default("graduation-cap")
+  schedule      Json?
   archivedAt    DateTime?
   linkedHabitId String?
   linkedHabit   Habit?       @relation(fields: [linkedHabitId], references: [id], onDelete: SetNull)
@@ -237,19 +239,77 @@ model StudyPhase {
 }
 
 model StudySession {
-  id          String     @id @default(uuid())
+  id          String                 @id @default(uuid())
   phaseId     String
-  phase       StudyPhase @relation(fields: [phaseId], references: [id], onDelete: Cascade)
+  phase       StudyPhase             @relation(fields: [phaseId], references: [id], onDelete: Cascade)
   order       Int
   title       String
   details     String?
   kind        String
+  minutes     Int                    @default(60)
+  content     Json?
   completedAt DateTime?
   notes       String?
-  createdAt   DateTime   @default(now())
+  createdAt   DateTime               @default(now())
+  materials   StudySessionMaterial[]
+  attempts    StudySessionAttempt[]
 
   @@index([phaseId, order])
   @@index([completedAt])
+}
+
+model StudyMaterial {
+  id         String                 @id @default(uuid())
+  userId     String
+  user       User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title      String
+  url        String?
+  kind       String
+  source     String?
+  minutes    Int?
+  notes      String?
+  archivedAt DateTime?
+  createdAt  DateTime               @default(now())
+  sessions   StudySessionMaterial[]
+
+  @@index([userId, archivedAt])
+  @@index([userId, url])
+}
+
+model StudySessionMaterial {
+  id         String        @id @default(uuid())
+  sessionId  String
+  session    StudySession  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  materialId String
+  material   StudyMaterial @relation(fields: [materialId], references: [id], onDelete: Cascade)
+  role       String        @default("required")
+  scope      String?
+  order      Int
+
+  @@unique([sessionId, materialId])
+  @@index([sessionId, order])
+}
+
+model StudySessionAttempt {
+  id               String       @id @default(uuid())
+  sessionId        String
+  session          StudySession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  startedAt        DateTime     @default(now())
+  finishedAt       DateTime?
+  status           String       @default("in_progress")
+  minutesSpent     Int?
+  stepState        Json         @default("[]")
+  warmupResults    Json?
+  aiUsed           Boolean      @default(false)
+  deliverable      Json?
+  rubricScores     Json?
+  confidenceBefore Int?
+  confidenceAfter  Int?
+  reflection       String?
+  cardsCreated     Int          @default(0)
+
+  @@index([sessionId, status])
+  @@index([finishedAt])
 }
 
 model Deck {

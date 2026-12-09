@@ -88,10 +88,12 @@ function checkinSignature(checkin: DailyCheckin | null): string {
 function EditableCheckinForm({
   checkin,
   serverSpendingLogged,
+  completedStudySessions,
   onSave,
 }: {
   checkin: DailyCheckin | null;
   serverSpendingLogged: boolean;
+  completedStudySessions: string[];
   onSave: DailyCheckinCardProps["onSave"];
 }) {
   const [bibleDay, setBibleDay] = useState(
@@ -203,6 +205,17 @@ function EditableCheckinForm({
               }}
             >
               {livePace}
+            </span>
+          )}
+          {completedStudySessions.length > 0 && (
+            <span
+              className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium"
+              style={{
+                background: "var(--color-surface-subtle)",
+                border: "1px solid var(--color-border)",
+              }}
+            >
+              Study: {completedStudySessions.join(", ")}
             </span>
           )}
         </div>
@@ -330,22 +343,26 @@ export function DailyCheckinCard({
 }: DailyCheckinCardProps) {
   const checkin = data?.checkin ?? null;
   const spendingLogged = data?.spendingLogged ?? false;
+  const completedStudySessions = data?.completedStudySessions ?? [];
 
   if (!editable) {
-    if (!checkin) return null;
+    if (!checkin && completedStudySessions.length === 0) return null;
 
-    const km = checkin.runKm ? Number(checkin.runKm) : null;
-    const pace = formatPaceMinPerKm(km, checkin.runSeconds);
+    const km = checkin?.runKm ? Number(checkin.runKm) : null;
+    const pace = formatPaceMinPerKm(km, checkin?.runSeconds ?? null);
     const summaryItems = [
-      checkin.bibleRecapDay != null ? `Bible Day ${checkin.bibleRecapDay}` : null,
-      checkin.studySession ? `Study: ${checkin.studySession}` : null,
+      checkin?.bibleRecapDay != null ? `Bible Day ${checkin.bibleRecapDay}` : null,
+      completedStudySessions.length > 0
+        ? `Study: ${completedStudySessions.join(", ")}`
+        : null,
+      checkin?.studySession ? `Study: ${checkin.studySession}` : null,
       km != null
         ? `Run: ${km} km${
-            checkin.runSeconds ? ` (${formatRunSeconds(checkin.runSeconds)})` : ""
+            checkin?.runSeconds ? ` (${formatRunSeconds(checkin.runSeconds)})` : ""
           }${pace ? ` · ${pace}` : ""}`
         : null,
-      checkin.floorDay ? "Floor day" : null,
-      checkin.phoneOut ? "Phone out" : null,
+      checkin?.floorDay ? "Floor day" : null,
+      checkin?.phoneOut ? "Phone out" : null,
       spendingLogged ? "Spend logged" : null,
     ].filter(Boolean);
 
@@ -359,7 +376,7 @@ export function DailyCheckinCard({
             {summaryItems.join(" · ")}
           </p>
         )}
-        {checkin.notes && (
+        {checkin?.notes && (
           <p className="text-xs opacity-60">{checkin.notes}</p>
         )}
       </section>
@@ -371,6 +388,7 @@ export function DailyCheckinCard({
       key={`${date}:${checkinSignature(checkin)}`}
       checkin={checkin}
       serverSpendingLogged={spendingLogged}
+      completedStudySessions={completedStudySessions}
       onSave={onSave}
     />
   );
