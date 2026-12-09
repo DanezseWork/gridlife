@@ -8,7 +8,7 @@ Gridlife is a **personal productivity dashboard** — one user, one account, hab
 
 - **Mobile-first** — bottom tab bar on phones, sidebar on desktop, safe-area aware
 - **Single-user** — no sign-up flow; accounts are seeded or inserted directly
-- **Self-hosted friendly** — Postgres + API + static/SSR web, deployable to Railway + Vercel
+- **Self-hosted friendly** — Postgres + API + static/SSR web, deployable for free to Supabase (Postgres) + Vercel (API and web)
 
 Out of scope for now: multi-tenant accounts, public registration, native mobile apps, and shared/collaborative data.
 
@@ -185,7 +185,7 @@ Web: http://localhost:3001
 | Email | `demo@gridlife.app` |
 | Password | `password123` |
 
-Re-running `npm run prisma:seed` deletes and recreates the demo user with sample habits (including completion history), tasks, wallets, transactions, and planned rules. On deploy, `deploy:prepare` runs the same seed so the live demo account stays fresh.
+Re-running `npm run prisma:seed` deletes and recreates the demo user with sample habits (including completion history), tasks, wallets, transactions, and planned rules. `deploy:prepare` (migrate + seed) is not run automatically on Vercel; run it manually only if you want the demo account reset.
 
 ## Environment variables
 
@@ -193,11 +193,12 @@ Re-running `npm run prisma:seed` deletes and recreates the demo user with sample
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `DATABASE_URL` | `postgresql://postgres:postgres@localhost:5433/gridlife` | PostgreSQL connection string |
+| `DATABASE_URL` | `postgresql://postgres:postgres@localhost:5433/gridlife` | PostgreSQL connection string used at runtime (Supabase: pooled URL) |
+| `DIRECT_URL` | `postgresql://postgres:postgres@localhost:5433/gridlife` | Direct connection used by `prisma migrate` (same as `DATABASE_URL` locally) |
 | `JWT_SECRET` | — | JWT signing secret (required) |
 | `JWT_EXPIRES_IN` | `7d` | Token expiry |
 | `PORT` | `3000` | HTTP listen port |
-| `CORS_ORIGIN` | `http://localhost:3001` | Allowed frontend origin |
+| `CORS_ORIGIN` | `http://localhost:3001` | Allowed frontend origins, comma-separated |
 
 ### Web (`web/.env.local`)
 
@@ -240,43 +241,66 @@ Gridlife uses a minimal, mobile-first interface with a customizable accent theme
 
 ## Deploy
 
+Everything runs on free tiers.
+
 | Service | Target | Root directory |
 |---------|--------|----------------|
-| API + Postgres | Railway | `api` |
-| Web | Vercel | `web` |
+| Postgres | Supabase (free) | — |
+| API | Vercel (Hobby) | `api` |
+| Web | Vercel (Hobby) | `web` |
 
-### Railway (API)
+### 1. Supabase (database)
 
-1. Create a Railway project and add a **PostgreSQL** plugin.
-2. Add a service from this repo with **Root Directory** set to `api`.
-3. Set environment variables:
+1. Create a Supabase project. Save the database password.
+2. In **Connect → ORMs → Prisma**, copy the two connection strings:
+   - **Transaction pooler** (port `6543`) → `DATABASE_URL`, with `?pgbouncer=true&connection_limit=1` appended
+   - **Session pooler** (port `5432`) → `DIRECT_URL`
+3. Apply migrations from your machine (Prisma uses `DIRECT_URL` for this):
 
-   | Variable | Value |
-   |----------|-------|
-   | `DATABASE_URL` | From the Railway Postgres plugin (use as provided; add `?sslmode=require` if needed) |
-   | `JWT_SECRET` | Strong random secret (required) |
-   | `CORS_ORIGIN` | Your Vercel production URL (e.g. `https://gridlife.vercel.app`) |
-   | `JWT_EXPIRES_IN` | Optional (default `7d`) |
+   ```bash
+   cd api
+   DATABASE_URL="<pooled url>" DIRECT_URL="<session url>" npx prisma migrate deploy
+   ```
 
-4. Deploy. `api/railway.toml` runs migrations before each deploy (`prisma migrate deploy`) and health-checks `GET /health`.
-5. Create a production user — there is no sign-up endpoint. Run `npm run prisma:seed` once from Railway shell, or insert a user directly in Postgres.
+4. Create your user (there is no sign-up endpoint). Either run the seed once (`npm run prisma:seed` with the same env vars; creates the demo user) or insert a user in the Supabase SQL editor with a bcrypt-hashed password.
 
-### Vercel (Web)
+**Sharing a Supabase project with another app** (the free plan allows 2 active projects): keep Gridlife in its own Postgres schema by appending `schema=gridlife` to both URLs, e.g. `...:6543/postgres?pgbouncer=true&connection_limit=1&schema=gridlife` and `...:5432/postgres?schema=gridlife`. Prisma then creates its tables (and `_prisma_migrations`) in `gridlife` and never touches `public`.
 
-1. Import the repo and set **Root Directory** to `web`.
+Free projects pause after 7 days with no database activity. Daily use keeps it awake; a paused project can be restored from the dashboard.
+
+### 2. Vercel (API)
+
+1. Import the repo as a new project and set **Root Directory** to `api`. Vercel detects NestJS (entrypoint `src/main.ts`) and deploys it as a single function.
 2. Set environment variables:
 
    | Variable | Value |
    |----------|-------|
-   | `NEXT_PUBLIC_API_URL` | Your Railway API URL (e.g. `https://your-api.up.railway.app`) |
+   | `DATABASE_URL` | Supabase transaction pooler URL (port 6543, `?pgbouncer=true&connection_limit=1`) |
+   | `DIRECT_URL` | Supabase session pooler URL (port 5432) |
+   | `JWT_SECRET` | Strong random secret (required) |
+   | `CORS_ORIGIN` | Your web URL, e.g. `https://gridlife.vercel.app` (comma-separate extra origins) |
+   | `JWT_EXPIRES_IN` | Optional (default `7d`) |
+
+3. Deploy, then check `GET https://<api-project>.vercel.app/health`.
+
+Migrations are not run on deploy. After adding a migration, run `prisma migrate deploy` against Supabase as in step 1.3.
+
+### 3. Vercel (Web)
+
+1. Import the repo as a second project and set **Root Directory** to `web`.
+2. Set environment variables:
+
+   | Variable | Value |
+   |----------|-------|
+   | `NEXT_PUBLIC_API_URL` | Your API project URL (e.g. `https://gridlife-api.vercel.app`) |
 
    `NEXT_PUBLIC_*` vars are baked in at build time — set them for Production (and Preview if you use preview deploys).
 
-3. Deploy. Ensure Railway `CORS_ORIGIN` matches the Vercel URL you use.
+3. Deploy. Make sure the API's `CORS_ORIGIN` matches the web URL you use.
 
 ### Production scripts (API)
 
 | Script | Purpose |
 |--------|---------|
 | `postinstall` | Regenerates Prisma Client after `npm install` |
-| `prisma:migrate:deploy` | Applies committed migrations (used by Railway pre-deploy) |
+| `prisma:migrate:deploy` | Applies committed migrations (run manually against Supabase) |
