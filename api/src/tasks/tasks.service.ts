@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import {
   formatDateKeyUtc,
@@ -215,7 +216,8 @@ export class TasksService {
     for (let day = 1; day <= daysInMonth; day++) {
       const date = new Date(Date.UTC(year, month - 1, day));
       const dateKey = formatDateKeyUtc(date);
-      const skippedHabitIds = skippedHabitsByDate.get(dateKey) ?? new Set<string>();
+      const skippedHabitIds =
+        skippedHabitsByDate.get(dateKey) ?? new Set<string>();
 
       let total = 0;
       let completed = 0;
@@ -513,7 +515,9 @@ export class TasksService {
   }
 
   private async ensureHabitOwnership(userId: string, habitId: string) {
-    const habit = await this.prisma.habit.findUnique({ where: { id: habitId } });
+    const habit = await this.prisma.habit.findUnique({
+      where: { id: habitId },
+    });
 
     if (!habit) {
       throw new NotFoundException('Habit not found');
@@ -717,39 +721,57 @@ export class TasksService {
     return this.toTaskResponse(updated, dateKey);
   }
 
+  /**
+   * Make the habit-linked tasks for a date match the habit schedules.
+   * Reads everything in 3 parallel queries, then writes only what changed,
+   * so a normal page load costs no writes (each DB round trip adds latency).
+   */
   private async syncHabitTasksForDate(userId: string, dateKey: string) {
     const date = parseDateKey(dateKey);
-    const skippedHabits = await this.prisma.habitDaySkip.findMany({
-      where: {
-        date,
-        habit: { userId },
-      },
-      select: { habitId: true },
-    });
-    const skippedHabitIds = new Set(skippedHabits.map((skip) => skip.habitId));
-
-    const habits = await this.prisma.habit.findMany({
-      where: { userId, archivedAt: null },
-      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
-      include: {
-        logs: {
-          where: { completedDate: date },
+    const [skippedHabits, habits, existingTasks] = await Promise.all([
+      this.prisma.habitDaySkip.findMany({
+        where: {
+          date,
+          habit: { userId },
         },
-      },
-    });
+        select: { habitId: true },
+      }),
+      this.prisma.habit.findMany({
+        where: { userId, archivedAt: null },
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+        include: {
+          logs: {
+            where: { completedDate: date },
+          },
+        },
+      }),
+      this.prisma.task.findMany({
+        where: { userId, date, habitId: { not: null } },
+        select: {
+          id: true,
+          habitId: true,
+          title: true,
+          details: true,
+          sortOrder: true,
+          completedAt: true,
+          manuallyAdded: true,
+        },
+      }),
+    ]);
+    const skippedHabitIds = new Set(skippedHabits.map((skip) => skip.habitId));
+    const existingByHabit = new Map(
+      existingTasks.map((task) => [task.habitId as string, task]),
+    );
+
+    const deleteIds: string[] = [];
+    const creates: Prisma.TaskCreateManyInput[] = [];
+    const updates: Array<{ id: string; data: Prisma.TaskUpdateInput }> = [];
 
     for (const habit of habits) {
-      if (skippedHabitIds.has(habit.id)) {
-        await this.prisma.task.deleteMany({
-          where: { habitId: habit.id, date },
-        });
-        continue;
-      }
+      const existing = existingByHabit.get(habit.id);
 
-      if (!habit.trackingEnabled) {
-        await this.prisma.task.deleteMany({
-          where: { habitId: habit.id, date },
-        });
+      if (skippedHabitIds.has(habit.id) || !habit.trackingEnabled) {
+        if (existing) deleteIds.push(existing.id);
         continue;
       }
 
@@ -760,9 +782,7 @@ export class TasksService {
       const anchorDateKey = habitAnchorDateKey(habit.createdAt);
 
       if (!isHabitDueOnDate(frequency, scheduleDays, dateKey, anchorDateKey)) {
-        await this.prisma.task.deleteMany({
-          where: { habitId: habit.id, date, manuallyAdded: false },
-        });
+        if (existing && !existing.manuallyAdded) deleteIds.push(existing.id);
         continue;
       }
 
@@ -770,14 +790,8 @@ export class TasksService {
       const completed = log ? log.count >= habit.targetCount : false;
       const details = formatHabitScheduleSummary(frequency, scheduleDays);
 
-      await this.prisma.task.upsert({
-        where: {
-          habitId_date: {
-            habitId: habit.id,
-            date,
-          },
-        },
-        create: {
+      if (!existing) {
+        creates.push({
           userId,
           habitId: habit.id,
           title: habit.name,
@@ -785,15 +799,51 @@ export class TasksService {
           date,
           sortOrder: habit.sortOrder,
           completedAt: completed ? new Date() : null,
-        },
-        update: {
-          title: habit.name,
-          details,
-          completedAt: completed ? new Date() : null,
-          ...(completed ? {} : { sortOrder: habit.sortOrder }),
-        },
-      });
+        });
+        continue;
+      }
+
+      const needsUpdate =
+        existing.title !== habit.name ||
+        existing.details !== details ||
+        completed !== (existing.completedAt !== null) ||
+        (!completed && existing.sortOrder !== habit.sortOrder);
+
+      if (needsUpdate) {
+        updates.push({
+          id: existing.id,
+          data: {
+            title: habit.name,
+            details,
+            completedAt: completed
+              ? (existing.completedAt ?? new Date())
+              : null,
+            ...(completed ? {} : { sortOrder: habit.sortOrder }),
+          },
+        });
+      }
     }
+
+    const writes: Promise<unknown>[] = [];
+    if (deleteIds.length > 0) {
+      writes.push(
+        this.prisma.task.deleteMany({ where: { id: { in: deleteIds } } }),
+      );
+    }
+    if (creates.length > 0) {
+      writes.push(
+        this.prisma.task.createMany({ data: creates, skipDuplicates: true }),
+      );
+    }
+    for (const update of updates) {
+      writes.push(
+        this.prisma.task.update({
+          where: { id: update.id },
+          data: update.data,
+        }),
+      );
+    }
+    await Promise.all(writes);
   }
 
   private async findTasksForDate(userId: string, dateKey: string) {
