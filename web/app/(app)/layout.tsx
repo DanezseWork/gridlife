@@ -1,5 +1,6 @@
 import { BottomNav } from "@/components/bottom-nav";
 import { AuthGuard } from "@/components/auth-guard";
+import { DataPrefetch } from "@/components/data-prefetch";
 import { SideNav } from "@/components/side-nav";
 
 export default function AppLayout({
@@ -9,6 +10,7 @@ export default function AppLayout({
 }) {
   return (
     <AuthGuard>
+      <DataPrefetch />
       <div
         className="min-h-screen md:flex"
         style={{ background: "var(--color-base)", color: "var(--color-inverse)" }}

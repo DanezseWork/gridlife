@@ -17,6 +17,21 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Last successful response for each GET path, kept in memory for this tab.
+ * Pages read it with `peekCached` to render instantly when you switch tabs,
+ * then refresh in the background.
+ */
+const responseCache = new Map<string, unknown>();
+
+export function peekCached<T>(path: string): T | undefined {
+  return responseCache.get(path) as T | undefined;
+}
+
+export function clearResponseCache(): void {
+  responseCache.clear();
+}
+
 async function request<T>(
   path: string,
   options: RequestInit = {},
@@ -50,6 +65,9 @@ async function request<T>(
   }
 
   const json = (await res.json()) as ApiResponse<T>;
+  if (!options.method || options.method === "GET") {
+    responseCache.set(path, json.data);
+  }
   return json.data;
 }
 
@@ -226,6 +244,16 @@ export interface NetworkProjectionPoint {
   totals: Record<string, number>;
 }
 
+export const apiPaths = {
+  habits: "/habits",
+  tasks: (date: string) => `/tasks?date=${encodeURIComponent(date)}`,
+  taskCalendar: (month: string) =>
+    `/tasks/calendar?month=${encodeURIComponent(month)}`,
+  wallets: "/wallets",
+  transactions: "/transactions",
+  plannedQueue: "/planned-transactions/queue",
+} as const;
+
 export const api = {
   login: (email: string, password: string) =>
     request<{ token: string }>("/auth/login", {
@@ -235,7 +263,7 @@ export const api = {
 
   getMe: () => request<User>("/me"),
 
-  getHabits: () => request<Habit[]>("/habits"),
+  getHabits: () => request<Habit[]>(apiPaths.habits),
 
   createHabit: (data: {
     name: string;
@@ -310,13 +338,10 @@ export const api = {
       body: JSON.stringify({ habitIds }),
     }),
 
-  getTasks: (date: string) =>
-    request<Task[]>(`/tasks?date=${encodeURIComponent(date)}`),
+  getTasks: (date: string) => request<Task[]>(apiPaths.tasks(date)),
 
   getTaskCalendar: (month: string) =>
-    request<TaskCalendarDay[]>(
-      `/tasks/calendar?month=${encodeURIComponent(month)}`,
-    ),
+    request<TaskCalendarDay[]>(apiPaths.taskCalendar(month)),
 
   createTask: (data: { title: string; details?: string; date: string }) =>
     request<Task>("/tasks", {
@@ -392,7 +417,7 @@ export const api = {
       body: JSON.stringify({ title }),
     }),
 
-  getWallets: () => request<Wallet[]>("/wallets"),
+  getWallets: () => request<Wallet[]>(apiPaths.wallets),
 
   createWallet: (data: {
     name: string;
@@ -425,7 +450,7 @@ export const api = {
       method: "DELETE",
     }),
 
-  getTransactions: () => request<Transaction[]>("/transactions"),
+  getTransactions: () => request<Transaction[]>(apiPaths.transactions),
 
   createTransaction: (data: {
     type: "income" | "expense" | "transfer";
@@ -443,7 +468,7 @@ export const api = {
   getPlannedTransactions: () =>
     request<PlannedTransaction[]>("/planned-transactions"),
 
-  getPlannedQueue: () => request<PlannedQueueItem[]>("/planned-transactions/queue"),
+  getPlannedQueue: () => request<PlannedQueueItem[]>(apiPaths.plannedQueue),
 
   getNetworkProjection: ({ unit, count }: NetworkProjectionRange) =>
     request<NetworkProjectionPoint[]>(

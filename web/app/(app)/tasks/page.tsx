@@ -8,7 +8,7 @@ import { PageContainer } from "@/components/page-container";
 import { ScanlineSkeleton } from "@/components/scanline-skeleton";
 import { SortableTaskList } from "@/components/sortable-task-list";
 import { TaskCalendar, monthKey } from "@/components/task-calendar";
-import { api, type Task, type TaskCalendarDay } from "@/lib/api";
+import { api, apiPaths, peekCached, type Task, type TaskCalendarDay } from "@/lib/api";
 import { getTodayKey, getYesterdayKey, isLoggableHabitDateKey, isPastDateKey, isReadOnlyTaskDateKey, parseDateKey } from "@/lib/dates";
 
 function formatSelectedDateLabel(dateKey: string): string {
@@ -32,10 +32,21 @@ export default function TasksPage() {
     const today = new Date();
     return new Date(today.getFullYear(), today.getMonth(), 1);
   });
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [calendarDays, setCalendarDays] = useState<TaskCalendarDay[]>([]);
-  const [loadingTasks, setLoadingTasks] = useState(true);
-  const [loadingCalendar, setLoadingCalendar] = useState(true);
+  const [tasks, setTasks] = useState<Task[]>(
+    () => peekCached<Task[]>(apiPaths.tasks(todayKey)) ?? [],
+  );
+  const [calendarDays, setCalendarDays] = useState<TaskCalendarDay[]>(
+    () =>
+      peekCached<TaskCalendarDay[]>(
+        apiPaths.taskCalendar(monthKey(new Date())),
+      ) ?? [],
+  );
+  const [loadingTasks, setLoadingTasks] = useState(
+    () => peekCached(apiPaths.tasks(todayKey)) === undefined,
+  );
+  const [loadingCalendar, setLoadingCalendar] = useState(
+    () => peekCached(apiPaths.taskCalendar(monthKey(new Date()))) === undefined,
+  );
   const [dialogOpen, setDialogOpen] = useState(false);
   const [transferringTaskId, setTransferringTaskId] = useState<string | null>(
     null,
@@ -47,28 +58,37 @@ export default function TasksPage() {
   );
 
   const loadTasks = useCallback(async (date: string, options?: { silent?: boolean }) => {
-    if (!options?.silent) {
+    // Show the last copy right away; refresh in the background.
+    const cached = peekCached<Task[]>(apiPaths.tasks(date));
+    if (cached) setTasks(cached);
+    const showSkeleton = !options?.silent && !cached;
+    if (showSkeleton) {
       setLoadingTasks(true);
     }
     try {
       const data = await api.getTasks(date);
       setTasks(data);
     } finally {
-      if (!options?.silent) {
+      if (showSkeleton) {
         setLoadingTasks(false);
       }
     }
   }, []);
 
   const loadCalendar = useCallback(async (month: Date, options?: { silent?: boolean }) => {
-    if (!options?.silent) {
+    const cached = peekCached<TaskCalendarDay[]>(
+      apiPaths.taskCalendar(monthKey(month)),
+    );
+    if (cached) setCalendarDays(cached);
+    const showSkeleton = !options?.silent && !cached;
+    if (showSkeleton) {
       setLoadingCalendar(true);
     }
     try {
       const data = await api.getTaskCalendar(monthKey(month));
       setCalendarDays(data);
     } finally {
-      if (!options?.silent) {
+      if (showSkeleton) {
         setLoadingCalendar(false);
       }
     }

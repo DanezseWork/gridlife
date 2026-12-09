@@ -23,7 +23,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SelectPicker } from "@/components/select-picker";
-import { api, ApiError, type PlannedQueueItem, type Transaction, type Wallet } from "@/lib/api";
+import { api, ApiError, apiPaths, peekCached, type PlannedQueueItem, type Transaction, type Wallet } from "@/lib/api";
 import { formatMoney, resolveCurrency } from "@/lib/currencies";
 import { getTodayKey, getTomorrowKey, parseDateKey } from "@/lib/dates";
 import { nextHabitColor } from "@/lib/habit-colors";
@@ -104,11 +104,25 @@ function WalletGrid({
   );
 }
 
+function hasCachedFinanceData(): boolean {
+  return (
+    peekCached(apiPaths.wallets) !== undefined &&
+    peekCached(apiPaths.transactions) !== undefined &&
+    peekCached(apiPaths.plannedQueue) !== undefined
+  );
+}
+
 export default function FinancePage() {
-  const [wallets, setWallets] = useState<Wallet[]>([]);
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [plannedQueue, setPlannedQueue] = useState<PlannedQueueItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [wallets, setWallets] = useState<Wallet[]>(
+    () => peekCached<Wallet[]>(apiPaths.wallets) ?? [],
+  );
+  const [transactions, setTransactions] = useState<Transaction[]>(
+    () => peekCached<Transaction[]>(apiPaths.transactions) ?? [],
+  );
+  const [plannedQueue, setPlannedQueue] = useState<PlannedQueueItem[]>(
+    () => peekCached<PlannedQueueItem[]>(apiPaths.plannedQueue) ?? [],
+  );
+  const [loading, setLoading] = useState(() => !hasCachedFinanceData());
   const [loadError, setLoadError] = useState<string | null>(null);
   const [txDialogOpen, setTxDialogOpen] = useState(false);
   const [walletDialogOpen, setWalletDialogOpen] = useState(false);
@@ -134,7 +148,9 @@ export default function FinancePage() {
   const [submitting, setSubmitting] = useState(false);
 
   const loadData = useCallback(async (options?: { silent?: boolean }) => {
-    if (!options?.silent) {
+    // With a cached copy on screen, refresh quietly instead of showing skeletons.
+    const showSkeleton = !options?.silent && !hasCachedFinanceData();
+    if (showSkeleton) {
       setLoading(true);
     }
     setLoadError(null);
@@ -159,7 +175,7 @@ export default function FinancePage() {
           : "Failed to load finance data",
       );
     } finally {
-      if (!options?.silent) {
+      if (showSkeleton) {
         setLoading(false);
       }
     }

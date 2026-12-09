@@ -283,6 +283,8 @@ Free projects pause after 7 days with no database activity. Daily use keeps it a
 
 3. Deploy, then check `GET https://<api-project>.vercel.app/health`.
 
+`api/vercel.json` pins the API to Vercel's Tokyo region (`hnd1`), next to a Supabase project in `ap-northeast-1`. Every request makes several sequential database queries, so keep the function in the same region as the database: change `regions` if your Supabase project lives elsewhere (Vercel's default is `iad1`, Washington D.C.).
+
 Migrations are not run on deploy. After adding a migration, run `prisma migrate deploy` against Supabase as in step 1.3.
 
 ### 3. Vercel (Web)

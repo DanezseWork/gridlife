@@ -8,7 +8,7 @@ import { GlowButton } from "@/components/glow-button";
 import { HoloCard } from "@/components/holo-card";
 import { PageContainer } from "@/components/page-container";
 import { ThemePicker } from "@/components/theme-picker";
-import { api } from "@/lib/api";
+import { api, clearResponseCache } from "@/lib/api";
 import { clearToken } from "@/lib/auth";
 import { useThemeStore } from "@/store/theme";
 
@@ -28,6 +28,7 @@ export default function SettingsPage() {
 
   function handleLogout() {
     clearToken();
+    clearResponseCache();
     router.replace("/login");
   }
 

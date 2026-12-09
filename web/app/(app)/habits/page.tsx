@@ -8,7 +8,7 @@ import { HabitCalendarDialog } from "@/components/habit-calendar-dialog";
 import { SortableHabitList } from "@/components/sortable-habit-list";
 import { PageContainer } from "@/components/page-container";
 import { ScanlineSkeleton } from "@/components/scanline-skeleton";
-import { api, type Habit } from "@/lib/api";
+import { api, type Habit, apiPaths, peekCached } from "@/lib/api";
 import { getTodayKey, toLocalDateKey } from "@/lib/dates";
 import { getDayProgress } from "@/lib/habit-progress";
 import { nextHabitColor } from "@/lib/habit-colors";
@@ -52,8 +52,12 @@ function habitDueOn(habit: Habit, dateKey: string): boolean {
 }
 
 export default function HabitsPage() {
-  const [habits, setHabits] = useState<Habit[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [habits, setHabits] = useState<Habit[]>(
+    () => peekCached<Habit[]>(apiPaths.habits) ?? [],
+  );
+  const [loading, setLoading] = useState(
+    () => peekCached(apiPaths.habits) === undefined,
+  );
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingHabit, setEditingHabit] = useState<Habit | null>(null);
   const [calendarHabit, setCalendarHabit] = useState<Habit | null>(null);
@@ -72,7 +76,9 @@ export default function HabitsPage() {
   );
 
   const loadHabits = useCallback(async (options?: { silent?: boolean }) => {
-    if (!options?.silent) {
+    const showSkeleton =
+      !options?.silent && peekCached(apiPaths.habits) === undefined;
+    if (showSkeleton) {
       setLoading(true);
     }
     try {
@@ -82,7 +88,7 @@ export default function HabitsPage() {
         current ? data.find((h) => h.id === current.id) ?? null : null,
       );
     } finally {
-      if (!options?.silent) {
+      if (showSkeleton) {
         setLoading(false);
       }
     }
