@@ -11,6 +11,7 @@ import { ResponseInterceptor } from './common/interceptors/response.interceptor'
 import { PrismaModule } from './prisma.module';
 import { PlannedTransactionsModule } from './planned-transactions/planned-transactions.module';
 import { SettingsModule } from './settings/settings.module';
+import { StudyModule } from './study/study.module';
 import { TasksModule } from './tasks/tasks.module';
 import { TransactionsModule } from './transactions/transactions.module';
 import { UsersModule } from './users/users.module';
@@ -28,6 +29,7 @@ import { WalletsModule } from './wallets/wallets.module';
     TransactionsModule,
     PlannedTransactionsModule,
     SettingsModule,
+    StudyModule,
   ],
   controllers: [HealthController],
   providers: [

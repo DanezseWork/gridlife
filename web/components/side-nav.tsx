@@ -2,13 +2,20 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CheckSquare, ListChecks, Settings, Wallet } from "lucide-react";
+import {
+  CheckSquare,
+  GraduationCap,
+  ListChecks,
+  Settings,
+  Wallet,
+} from "lucide-react";
 import { GridlifeLogo } from "@/components/gridlife-logo";
 import { cn } from "@/lib/utils";
 
 const navItems = [
   { href: "/tasks", label: "Tasks", icon: CheckSquare },
   { href: "/habits", label: "Habits", icon: ListChecks },
+  { href: "/study", label: "Study", icon: GraduationCap },
   { href: "/finance", label: "Finance", icon: Wallet },
   { href: "/settings", label: "Settings", icon: Settings },
 ] as const;

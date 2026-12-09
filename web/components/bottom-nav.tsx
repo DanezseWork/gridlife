@@ -2,12 +2,19 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CheckSquare, ListChecks, Settings, Wallet } from "lucide-react";
+import {
+  CheckSquare,
+  GraduationCap,
+  ListChecks,
+  Settings,
+  Wallet,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const navItems = [
   { href: "/tasks", label: "Tasks", icon: CheckSquare },
   { href: "/habits", label: "Habits", icon: ListChecks },
+  { href: "/study", label: "Study", icon: GraduationCap },
   { href: "/finance", label: "Finance", icon: Wallet },
   { href: "/settings", label: "Settings", icon: Settings },
 ] as const;
@@ -24,7 +31,7 @@ export function BottomNav() {
         paddingBottom: "env(safe-area-inset-bottom, 0px)",
       }}
     >
-      <div className="mx-auto flex max-w-lg items-center justify-around gap-1 px-2 py-2 sm:max-w-2xl">
+      <div className="mx-auto flex max-w-lg items-center justify-around gap-1 px-1.5 py-2 sm:max-w-2xl sm:px-2">
         {navItems.map(({ href, label, icon: Icon }) => {
           const active = pathname.startsWith(href);
           return (
@@ -32,7 +39,7 @@ export function BottomNav() {
               key={href}
               href={href}
               className={cn(
-                "flex min-h-11 min-w-16 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-3 py-1 text-xs transition-colors sm:text-sm",
+                "flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 py-1 text-[11px] transition-colors sm:px-3 sm:text-sm",
                 active
                   ? "bg-[var(--color-accent-surface)] font-medium opacity-100"
                   : "opacity-55 hover:opacity-100",
@@ -40,7 +47,7 @@ export function BottomNav() {
               style={{ color: "var(--color-inverse)" }}
             >
               <Icon className="h-5 w-5 sm:h-6 sm:w-6" />
-              <span>{label}</span>
+              <span className="truncate">{label}</span>
             </Link>
           );
         })}

@@ -37,6 +37,7 @@ export function DataPrefetch() {
       api.getWallets().catch(ignore);
       api.getTransactions().catch(ignore);
       api.getPlannedQueue().catch(ignore);
+      api.getStudyOverview().catch(ignore);
     }, 800);
     return () => window.clearTimeout(timer);
   }, [applyFromBaseColor]);

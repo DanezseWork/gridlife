@@ -6,6 +6,15 @@ Constraint behind most of these: **free tools only** (free Apple ID, Vercel Hobb
 
 ---
 
+### D14. Study tab with derived progression and server-side FSRS flashcards replaces Anki (Dec 9, 2026)
+
+Gridlife adds a fifth tab, **Study** (`/study`), combining ordered study plans (`StudyPlan` → `StudyPhase` → `StudySession` ladder with `build | rebuild | explain | checkpoint` sessions and manual boss checkpoints) with Anki-compatible flashcards (`Deck` → `Card` → `ReviewLog`):
+- **Server-side FSRS (`ts-fsrs`)**: spaced-repetition scheduling runs exclusively on the API so every client (web, future Capacitor iOS app, SQL reads) stays consistent. Day boundaries for due queues, daily `newPerDay` caps (reviews shown before new cards), XP caps, and streaks follow `UserSettings.timezone`.
+- **Zero stored progression counters**: XP (`1`/review capped at `100`/day, `20`/session, `100`/passed checkpoint), level (`100 + 25 * (L - 1)` XP per level), and study streak (preserving across `DailyCheckin.floorDay = true` days) are derived on read from `ReviewLog`, `StudySession`, `StudyPhase`, and `DailyCheckin` so counters can never drift.
+- **Habit hooks**: completing a session marks `StudyPlan.linkedHabitId` done for that day; finishing a deck's due + new cards for the day marks the `"Anki"` habit (case-insensitive) done if present.
+- **Static-export ready**: all Study subviews (home, vertical phase map, review screen, card manager with Anki `.txt`/`.csv` import-export) run client-side under `/study` with no dynamic `[id]` server routes so Capacitor static export (`output: "export"`) remains unblocked.
+- **Claude SQL interface**: adds `claude_study`, `add_cards`, `add_sessions`, `complete_session`, and a compact `study` block inside `claude_today`.
+
 ### D13. Gridlife replaces Notion as single source of truth; Claude uses a compact Postgres SQL interface (Dec 9, 2026)
 
 Supersedes [D11](#d11-notion-stays-the-source-of-truth-gridlife-data-was-a-one-time-import-dec-9-2026). Gridlife now replaces the owner's Notion Money Log, Tasks, and Daily Check-in:

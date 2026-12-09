@@ -20,6 +20,8 @@ model User {
   transactions        Transaction[]
   plannedTransactions PlannedTransaction[]
   dailyCheckins       DailyCheckin[]
+  studyPlans          StudyPlan[]
+  decks               Deck[]
   settings            UserSettings?
 }
 
@@ -37,9 +39,10 @@ model Habit {
   trackingEnabled  Boolean    @default(true)
   createdAt        DateTime   @default(now())
   archivedAt       DateTime?
-  logs         HabitLog[]
-  tasks        Task[]
-  daySkips     HabitDaySkip[]
+  logs             HabitLog[]
+  tasks            Task[]
+  daySkips         HabitDaySkip[]
+  linkedStudyPlans StudyPlan[]
 }
 
 model HabitDaySkip {
@@ -198,4 +201,112 @@ model DailyCheckin {
 
   @@unique([userId, date])
   @@index([userId, date])
+}
+
+model StudyPlan {
+  id            String       @id @default(uuid())
+  userId        String
+  user          User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title         String
+  goal          String       @default("")
+  targetDate    DateTime?    @db.Date
+  color         String       @default("#00ffff")
+  icon          String       @default("graduation-cap")
+  archivedAt    DateTime?
+  linkedHabitId String?
+  linkedHabit   Habit?       @relation(fields: [linkedHabitId], references: [id], onDelete: SetNull)
+  createdAt     DateTime     @default(now())
+  phases        StudyPhase[]
+  decks         Deck[]
+
+  @@index([userId, archivedAt])
+}
+
+model StudyPhase {
+  id                 String         @id @default(uuid())
+  planId             String
+  plan               StudyPlan      @relation(fields: [planId], references: [id], onDelete: Cascade)
+  title              String
+  order              Int
+  endsWithCheckpoint Boolean        @default(false)
+  checkpointPassedAt DateTime?
+  createdAt          DateTime       @default(now())
+  sessions           StudySession[]
+
+  @@index([planId, order])
+}
+
+model StudySession {
+  id          String     @id @default(uuid())
+  phaseId     String
+  phase       StudyPhase @relation(fields: [phaseId], references: [id], onDelete: Cascade)
+  order       Int
+  title       String
+  details     String?
+  kind        String
+  completedAt DateTime?
+  notes       String?
+  createdAt   DateTime   @default(now())
+
+  @@index([phaseId, order])
+  @@index([completedAt])
+}
+
+model Deck {
+  id        String     @id @default(uuid())
+  userId    String
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  planId    String?
+  plan      StudyPlan? @relation(fields: [planId], references: [id], onDelete: SetNull)
+  newPerDay Int        @default(10)
+  createdAt DateTime   @default(now())
+  cards     Card[]
+
+  @@index([userId])
+  @@index([planId])
+}
+
+model Card {
+  id             String      @id @default(uuid())
+  deckId         String
+  deck           Deck        @relation(fields: [deckId], references: [id], onDelete: Cascade)
+  front          String
+  back           String
+  tags           String[]    @default([])
+  due            DateTime    @default(now())
+  stability      Float       @default(0)
+  difficulty     Float       @default(0)
+  elapsed_days   Int         @default(0)
+  scheduled_days Int         @default(0)
+  learning_steps Int         @default(0)
+  reps           Int         @default(0)
+  lapses         Int         @default(0)
+  state          Int         @default(0)
+  last_review    DateTime?
+  suspended      Boolean     @default(false)
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @default(now()) @updatedAt
+  reviews        ReviewLog[]
+
+  @@index([deckId, suspended, state, due])
+}
+
+model ReviewLog {
+  id                String   @id @default(uuid())
+  cardId            String
+  card              Card     @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  rating            Int
+  reviewedAt        DateTime @default(now())
+  state             Int
+  due               DateTime
+  stability         Float
+  difficulty        Float
+  elapsed_days      Int
+  last_elapsed_days Int
+  scheduled_days    Int
+  learning_steps    Int      @default(0)
+
+  @@index([cardId, reviewedAt])
+  @@index([reviewedAt])
 }

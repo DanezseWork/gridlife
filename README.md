@@ -111,6 +111,7 @@ Archived habits are hidden from the list; there is no restore UI yet.
 | `/login` | Sign in + theme preview |
 | `/habits` | Habit tracking |
 | `/tasks` | Daily tasks + calendar (default landing) |
+| `/study` | Study plans, phase maps, and FSRS flashcards |
 | `/finance` | Wallets, transactions, charts, planned queue |
 | `/settings` | Theme + logout |
 
@@ -129,6 +130,7 @@ All routes except `POST /auth/login` require `Authorization: Bearer <token>`. Re
 | Wallets | `/wallets` | CRUD, computed balances |
 | Transactions | `/transactions` | List + create income/expense/transfer |
 | Planned transactions | `/planned-transactions` | Queue, projection, scheduled/recurring, deactivate |
+| Study | `/study` | Study plans, phase unlocking, FSRS flashcard review, Anki/CSV import-export |
 | Settings | `/settings` | Update theme colors and default currency |
 
 Interactive API docs: http://localhost:3000/api/docs

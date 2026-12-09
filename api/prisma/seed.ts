@@ -190,6 +190,16 @@ function createHabitCompleter(profile: HabitCompletionProfile) {
 }
 
 async function deleteDemoUser(userId: string) {
+  await prisma.reviewLog.deleteMany({
+    where: { card: { deck: { userId } } },
+  });
+  await prisma.card.deleteMany({ where: { deck: { userId } } });
+  await prisma.deck.deleteMany({ where: { userId } });
+  await prisma.studySession.deleteMany({
+    where: { phase: { plan: { userId } } },
+  });
+  await prisma.studyPhase.deleteMany({ where: { plan: { userId } } });
+  await prisma.studyPlan.deleteMany({ where: { userId } });
   await prisma.dailyCheckin.deleteMany({ where: { userId } });
   await prisma.subtask.deleteMany({ where: { task: { userId } } });
   await prisma.task.deleteMany({ where: { userId } });
@@ -752,6 +762,81 @@ async function main() {
         sortOrder: 0,
       },
     ],
+  });
+
+  const demoPlan = await prisma.studyPlan.create({
+    data: {
+      userId: user.id,
+      title: 'TypeScript Fundamentals',
+      goal: 'Master type narrowing, generics, and utility types.',
+      color: '#00ffff',
+      icon: 'code',
+      phases: {
+        create: [
+          {
+            title: 'Core Types & Narrowing',
+            order: 1,
+            endsWithCheckpoint: true,
+            sessions: {
+              create: [
+                {
+                  order: 1,
+                  title: 'Build a discriminated union parser',
+                  kind: 'build',
+                  details:
+                    'Write a tagged union for API responses and narrow each branch exhaustively.',
+                  completedAt: addDays(today, -1),
+                },
+                {
+                  order: 2,
+                  title: 'Explain control-flow type guards',
+                  kind: 'explain',
+                  details:
+                    'Explain `in`, `typeof`, and user-defined type predicates (`x is T`) out loud.',
+                },
+              ],
+            },
+          },
+          {
+            title: 'Generics & Utility Types',
+            order: 2,
+            endsWithCheckpoint: true,
+            sessions: {
+              create: [
+                {
+                  order: 1,
+                  title: 'Rebuild Pick, Omit, and Record from scratch',
+                  kind: 'rebuild',
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  });
+
+  await prisma.deck.create({
+    data: {
+      userId: user.id,
+      planId: demoPlan.id,
+      title: 'TypeScript Flashcards',
+      newPerDay: 10,
+      cards: {
+        create: [
+          {
+            front: 'What does `unknown` require before property access?',
+            back: 'Type narrowing (e.g. `typeof`, `instanceof`, or a type guard function).',
+            tags: ['typescript', 'basics'],
+          },
+          {
+            front: 'Write a generic identity function signature in TypeScript.',
+            back: '```ts\nfunction identity<T>(value: T): T {\n  return value;\n}\n```',
+            tags: ['typescript', 'generics'],
+          },
+        ],
+      },
+    },
   });
 
   console.log(`Seeded user: ${user.email} (password: password123)`);

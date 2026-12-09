@@ -307,6 +307,173 @@ export interface NetworkProjectionPoint {
   totals: Record<string, number>;
 }
 
+export const STUDY_SESSION_KINDS = [
+  "build",
+  "rebuild",
+  "explain",
+  "checkpoint",
+] as const;
+export type StudySessionKind = (typeof STUDY_SESSION_KINDS)[number];
+
+export interface StudyProgression {
+  reviewXp: number;
+  sessionXp: number;
+  checkpointXp: number;
+  totalXp: number;
+  level: number;
+  currentLevelXp: number;
+  nextLevelXp: number;
+  streak: number;
+  todayReviews: number;
+  todayRetention: number | null;
+  todayReviewXp: number;
+  todayXp: number;
+  studiedToday: boolean;
+  floorDayToday: boolean;
+}
+
+export interface StudySessionItem {
+  id: string;
+  phaseId: string;
+  order: number;
+  title: string;
+  details: string | null;
+  kind: StudySessionKind;
+  completedAt: string | null;
+  notes: string | null;
+}
+
+export interface StudyPhaseItem {
+  id: string;
+  planId: string;
+  title: string;
+  order: number;
+  endsWithCheckpoint: boolean;
+  checkpointPassedAt: string | null;
+  status: "done" | "current" | "locked";
+  unlocked: boolean;
+  isComplete: boolean;
+  awaitingCheckpoint: boolean;
+  totalSessions: number;
+  completedSessions: number;
+  sessions: StudySessionItem[];
+}
+
+export interface StudyDeckSummary {
+  id: string;
+  title: string;
+  planId: string | null;
+  planTitle: string | null;
+  newPerDay: number;
+  createdAt: string;
+  totalCards: number;
+  suspendedCards: number;
+  reviewsDue: number;
+  newAvailable: number;
+  newIntroducedToday: number;
+  newLeft: number;
+  cardsToReview: number;
+}
+
+export interface StudyPlanNextSession {
+  id: string;
+  phaseId: string;
+  phaseTitle: string;
+  order: number;
+  title: string;
+  details: string | null;
+  kind: StudySessionKind;
+}
+
+export interface StudyPlanItem {
+  id: string;
+  title: string;
+  goal: string;
+  targetDate: string | null;
+  color: string;
+  icon: string;
+  linkedHabitId: string | null;
+  linkedHabit: {
+    id: string;
+    name: string;
+    color: string;
+    icon: string;
+  } | null;
+  createdAt: string;
+  totalPhases: number;
+  completedPhases: number;
+  totalSessions: number;
+  completedSessions: number;
+  sessionsDone14d: number;
+  reviewsDue: number;
+  newLeft: number;
+  cardsToReview: number;
+  currentPhase: {
+    id: string;
+    title: string;
+    order: number;
+    awaitingCheckpoint: boolean;
+  } | null;
+  nextSession: StudyPlanNextSession | null;
+  decks: StudyDeckSummary[];
+  phases: StudyPhaseItem[];
+}
+
+export interface StudyOverview {
+  today: string;
+  timezone: string;
+  progression: StudyProgression;
+  plans: StudyPlanItem[];
+  decks: StudyDeckSummary[];
+}
+
+export interface StudyCardIntervals {
+  again: string;
+  hard: string;
+  good: string;
+  easy: string;
+}
+
+export interface StudyCardItem {
+  id: string;
+  deckId: string;
+  deckTitle?: string;
+  front: string;
+  back: string;
+  tags: string[];
+  due: string;
+  stability: number;
+  difficulty: number;
+  elapsed_days: number;
+  scheduled_days: number;
+  learning_steps: number;
+  reps: number;
+  lapses: number;
+  state: number;
+  last_review: string | null;
+  suspended: boolean;
+  createdAt: string;
+  intervals?: StudyCardIntervals;
+}
+
+export interface StudyReviewQueueResponse {
+  cards: StudyCardItem[];
+  counts: {
+    reviewsDue: number;
+    newCount: number;
+    total: number;
+  };
+  progression: StudyProgression;
+}
+
+export interface StudyReviewCardResponse {
+  card: StudyCardItem;
+  requeueCard: StudyCardItem | null;
+  deckDoneForToday: boolean;
+  ankiHabitCompleted: string | null;
+  progression: StudyProgression;
+}
+
 export const apiPaths = {
   me: "/me",
   habits: "/habits",
@@ -318,6 +485,8 @@ export const apiPaths = {
   wallets: "/wallets",
   transactions: "/transactions",
   plannedQueue: "/planned-transactions/queue",
+  studyOverview: "/study/overview",
+  studyDecks: "/study/decks",
 } as const;
 
 export const api = {
@@ -638,4 +807,218 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify(data),
     }),
+
+  getStudyOverview: () => request<StudyOverview>(apiPaths.studyOverview),
+
+  createStudyPlan: (data: {
+    title: string;
+    goal?: string;
+    targetDate?: string | null;
+    color?: string;
+    icon?: string;
+    linkedHabitId?: string | null;
+  }) =>
+    request<{ id: string }>("/study/plans", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  updateStudyPlan: (
+    planId: string,
+    data: {
+      title?: string;
+      goal?: string;
+      targetDate?: string | null;
+      color?: string;
+      icon?: string;
+      linkedHabitId?: string | null;
+      archive?: boolean;
+    },
+  ) =>
+    request<{ id: string }>(`/study/plans/${planId}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
+
+  createStudyPhase: (
+    planId: string,
+    data: { title: string; order?: number; endsWithCheckpoint?: boolean },
+  ) =>
+    request<{ id: string }>(`/study/plans/${planId}/phases`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  updateStudyPhase: (
+    phaseId: string,
+    data: { title?: string; order?: number; endsWithCheckpoint?: boolean },
+  ) =>
+    request<{ id: string }>(`/study/phases/${phaseId}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
+
+  deleteStudyPhase: (phaseId: string) =>
+    request<void>(`/study/phases/${phaseId}`, {
+      method: "DELETE",
+    }),
+
+  passStudyCheckpoint: (phaseId: string) =>
+    request<{
+      phase: { id: string; checkpointPassedAt: string | null };
+      progression: StudyProgression;
+    }>(`/study/phases/${phaseId}/pass-checkpoint`, {
+      method: "POST",
+    }),
+
+  createStudySession: (
+    phaseId: string,
+    data: {
+      title: string;
+      kind: StudySessionKind;
+      details?: string | null;
+      order?: number;
+    },
+  ) =>
+    request<StudySessionItem>(`/study/phases/${phaseId}/sessions`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  updateStudySession: (
+    sessionId: string,
+    data: {
+      title?: string;
+      kind?: StudySessionKind;
+      details?: string | null;
+      notes?: string | null;
+      order?: number;
+    },
+  ) =>
+    request<StudySessionItem>(`/study/sessions/${sessionId}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
+
+  deleteStudySession: (sessionId: string) =>
+    request<void>(`/study/sessions/${sessionId}`, {
+      method: "DELETE",
+    }),
+
+  completeStudySession: (sessionId: string, notes?: string | null) =>
+    request<{
+      session: StudySessionItem;
+      habitCompleted: string | null;
+      progression: StudyProgression;
+    }>(`/study/sessions/${sessionId}/complete`, {
+      method: "POST",
+      body: JSON.stringify({ notes }),
+    }),
+
+  getStudyDecks: () => request<StudyDeckSummary[]>(apiPaths.studyDecks),
+
+  createStudyDeck: (data: {
+    title: string;
+    planId?: string | null;
+    newPerDay?: number;
+  }) =>
+    request<StudyDeckSummary>("/study/decks", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  updateStudyDeck: (
+    deckId: string,
+    data: {
+      title?: string;
+      planId?: string | null;
+      newPerDay?: number;
+    },
+  ) =>
+    request<StudyDeckSummary>(`/study/decks/${deckId}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
+
+  deleteStudyDeck: (deckId: string) =>
+    request<void>(`/study/decks/${deckId}`, {
+      method: "DELETE",
+    }),
+
+  getStudyReviewQueue: (params?: { deckId?: string; planId?: string }) => {
+    const search = new URLSearchParams();
+    if (params?.deckId) search.set("deckId", params.deckId);
+    if (params?.planId) search.set("planId", params.planId);
+    const qs = search.toString();
+    return request<StudyReviewQueueResponse>(
+      `/study/review-queue${qs ? `?${qs}` : ""}`,
+    );
+  },
+
+  reviewStudyCard: (cardId: string, rating: 1 | 2 | 3 | 4) =>
+    request<StudyReviewCardResponse>(`/study/cards/${cardId}/review`, {
+      method: "POST",
+      body: JSON.stringify({ rating }),
+    }),
+
+  getStudyDeckCards: (
+    deckId: string,
+    params?: { q?: string; filter?: string },
+  ) => {
+    const search = new URLSearchParams();
+    if (params?.q) search.set("q", params.q);
+    if (params?.filter) search.set("filter", params.filter);
+    const qs = search.toString();
+    return request<StudyCardItem[]>(
+      `/study/decks/${deckId}/cards${qs ? `?${qs}` : ""}`,
+    );
+  },
+
+  createStudyCard: (
+    deckId: string,
+    data: { front: string; back: string; tags?: string[] },
+  ) =>
+    request<StudyCardItem>(`/study/decks/${deckId}/cards`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  updateStudyCard: (
+    cardId: string,
+    data: {
+      front?: string;
+      back?: string;
+      tags?: string[];
+      suspended?: boolean;
+    },
+  ) =>
+    request<StudyCardItem>(`/study/cards/${cardId}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
+
+  deleteStudyCard: (cardId: string) =>
+    request<void>(`/study/cards/${cardId}`, {
+      method: "DELETE",
+    }),
+
+  importStudyCards: (
+    deckId: string,
+    data: { content: string; format?: "txt" | "csv" },
+  ) =>
+    request<{ added: number; duplicatesSkipped: number }>(
+      `/study/decks/${deckId}/import`,
+      {
+        method: "POST",
+        body: JSON.stringify(data),
+      },
+    ),
+
+  exportStudyCards: (deckId: string, format: "txt" | "csv" = "txt") =>
+    request<{
+      filename: string;
+      format: "txt" | "csv";
+      count: number;
+      content: string;
+    }>(`/study/decks/${deckId}/export?format=${format}`),
 };

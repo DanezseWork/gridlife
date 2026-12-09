@@ -81,6 +81,12 @@ describe('Gridlife Data Model & Claude SQL Interface (e2e)', () => {
   }
 
   async function resetSingleTestUser() {
+    await prisma.reviewLog.deleteMany();
+    await prisma.card.deleteMany();
+    await prisma.deck.deleteMany();
+    await prisma.studySession.deleteMany();
+    await prisma.studyPhase.deleteMany();
+    await prisma.studyPlan.deleteMany();
     await prisma.dailyCheckin.deleteMany();
     await prisma.subtask.deleteMany();
     await prisma.task.deleteMany();
