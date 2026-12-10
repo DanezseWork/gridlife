@@ -6,6 +6,14 @@ Constraint behind most of these: **free tools only** (free Apple ID, Vercel Hobb
 
 ---
 
+### D16. Public self-hostable single-owner architecture via expand → migrate → contract (Dec 10, 2026)
+
+Gridlife is open-sourced so anyone can clone and self-host their own instance while preserving [D2](#d2-single-user-no-sign-up-original-design) (one owner per deployment, no multi-tenancy, no public sign-up):
+- **Per-user data replaces all hardcoded personal assumptions**: fixed `TRANSACTION_CATEGORIES` and `TASK_AREAS` lists become per-user `Category` (`countsTowardBudget`, `kind`, `archivedAt`) and `Area` tables; fixed `DailyCheckin` metric columns become per-user `CheckinField` definitions (`integer | decimal | duration | boolean | text | rating`, pace `group`) stored in `DailyCheckin.values` JSONB plus an explicit `noSpend` boolean; half-month budget assumptions become `UserSettings.budgetPeriod` (`monthly | semi_monthly | biweekly | weekly | none`), `periodAnchors`, `budgetTarget`, and `floorDayLabel` (`"Rest day"` default); default currency becomes `"USD"`; and literal `"Anki"` habit matching becomes `Deck.completionHabitId`.
+- **Expand-first rollout for live DB + daily SQL assistant**: migration `20261210002810_public_self_host_expand` adds the new tables/columns, backfills existing users generically from their live data (`_backfill_expand_data()`), keeps every `gridlife.*` SQL function name and payload shape working (adding `gridlife.claude_config()` and `period` on `claude_flex`), and dual-writes the legacy `DailyCheckin` and `UserSettings` columns without dropping any column in this PR. A later contract PR drops the legacy columns once daily assistant prompts have transitioned.
+- **Guarded first-run claim & skippable onboarding**: `GET /setup/status` + `POST /setup` allow creating the single owner only when `User.count === 0` and `SETUP_TOKEN` is configured and matches in constant time (`timingSafeEqual`); `npm run create-owner` provides a CLI alternative. After first login (`settings.onboardedAt === null`), `/onboarding` walks through a mobile-first skippable setup wizard, and Settings provides full editors (add, rename, reorder, archive; never hard-deleting slugs with data).
+- **Auth & production hardening**: removes `'fallback-secret'` (production boots fail without `JWT_SECRET` and log a warning when `< 32` chars so existing deployments keep working), rate-limits `POST /auth/login` and `POST /setup` (`5/min` per IP via in-memory `@nestjs/throttler`), hides demo credentials unless `NEXT_PUBLIC_DEMO_MODE=true`, and serves Swagger only outside production or when `ENABLE_SWAGGER=true`.
+
 ### D15. Structured evidence-based study sessions, attempts, materials library, and plan packs (Dec 9, 2026)
 
 Rebuilds `StudySession` around evidence-based practice ([STUDY_SESSIONS.md](STUDY_SESSIONS.md)):

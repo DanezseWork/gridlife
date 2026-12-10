@@ -2,8 +2,12 @@ import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
+import { resolveJwtSecret } from './auth/jwt-secret';
 
 async function bootstrap() {
+  // Validate JWT_SECRET upfront before binding HTTP listeners
+  resolveJwtSecret();
+
   const app = await NestFactory.create(AppModule);
 
   const corsOrigins = (process.env.CORS_ORIGIN ?? 'http://localhost:3001')
@@ -25,17 +29,23 @@ async function bootstrap() {
     }),
   );
 
-  const config = new DocumentBuilder()
-    .setTitle('Gridlife API')
-    .setDescription(
-      'Habit tracker + personal finance wallet API. All successful responses are wrapped as `{ data, timestamp }` except where noted.',
-    )
-    .setVersion('1.0')
-    .addBearerAuth()
-    .build();
+  const enableSwagger =
+    process.env.ENABLE_SWAGGER === 'true' ||
+    process.env.NODE_ENV !== 'production';
 
-  const document = SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup('api/docs', app, document);
+  if (enableSwagger) {
+    const config = new DocumentBuilder()
+      .setTitle('Gridlife API')
+      .setDescription(
+        'Single-owner habit, task, study, and personal finance API. All successful responses are wrapped as `{ data, timestamp }` except where noted.',
+      )
+      .setVersion('1.0')
+      .addBearerAuth()
+      .build();
+
+    const document = SwaggerModule.createDocument(app, config);
+    SwaggerModule.setup('api/docs', app, document);
+  }
 
   const port = process.env.PORT ?? 3000;
   await app.listen(port, '0.0.0.0');

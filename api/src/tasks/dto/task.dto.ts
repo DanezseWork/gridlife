@@ -6,6 +6,7 @@ import {
   IsString,
   IsUUID,
   Matches,
+  MaxLength,
   ValidateIf,
 } from 'class-validator';
 
@@ -14,15 +15,6 @@ export type TaskStatus = (typeof TASK_STATUSES)[number];
 
 export const TASK_KINDS = ['task', 'decision', 'waiting'] as const;
 export type TaskKind = (typeof TASK_KINDS)[number];
-
-export const TASK_AREAS = [
-  'church',
-  'career',
-  'money',
-  'relationship',
-  'personal',
-] as const;
-export type TaskArea = (typeof TASK_AREAS)[number];
 
 export class CreateTaskDto {
   @ApiProperty({ example: 'Buy groceries' })
@@ -53,13 +45,14 @@ export class CreateTaskDto {
   kind?: TaskKind;
 
   @ApiPropertyOptional({
-    enum: TASK_AREAS,
+    description: 'Area slug (validated against active user areas)',
     nullable: true,
+    example: 'work',
   })
   @ValidateIf((_, value) => value !== null && value !== undefined)
   @IsString()
-  @IsIn(TASK_AREAS)
-  area?: TaskArea | null;
+  @MaxLength(48)
+  area?: string | null;
 }
 
 export class UpdateTaskDto {
@@ -90,13 +83,14 @@ export class UpdateTaskDto {
   kind?: TaskKind;
 
   @ApiPropertyOptional({
-    enum: TASK_AREAS,
+    description: 'Area slug (validated against active user areas)',
     nullable: true,
+    example: 'work',
   })
   @ValidateIf((_, value) => value !== null && value !== undefined)
   @IsString()
-  @IsIn(TASK_AREAS)
-  area?: TaskArea | null;
+  @MaxLength(48)
+  area?: string | null;
 
   @ApiPropertyOptional({
     description: 'One-line reason saved to details when dropping a task',

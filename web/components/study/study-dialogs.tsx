@@ -919,10 +919,12 @@ interface DeckDialogProps {
   onOpenChange: (open: boolean) => void;
   deck?: StudyDeckSummary | null;
   plans: StudyPlanItem[];
+  habits?: Habit[];
   defaultPlanId?: string | null;
   onSave: (data: {
     title: string;
     planId: string | null;
+    completionHabitId: string | null;
     newPerDay: number;
   }) => Promise<void>;
   onDelete?: (deckId: string) => Promise<void>;
@@ -931,6 +933,7 @@ interface DeckDialogProps {
 function DeckFormInner({
   deck,
   plans,
+  habits = [],
   defaultPlanId,
   onSave,
   onDelete,
@@ -938,10 +941,12 @@ function DeckFormInner({
 }: {
   deck?: StudyDeckSummary | null;
   plans: StudyPlanItem[];
+  habits?: Habit[];
   defaultPlanId?: string | null;
   onSave: (data: {
     title: string;
     planId: string | null;
+    completionHabitId: string | null;
     newPerDay: number;
   }) => Promise<void>;
   onDelete?: (deckId: string) => Promise<void>;
@@ -949,6 +954,9 @@ function DeckFormInner({
 }) {
   const [title, setTitle] = useState(deck?.title ?? "");
   const [planId, setPlanId] = useState(deck?.planId ?? defaultPlanId ?? "");
+  const [completionHabitId, setCompletionHabitId] = useState(
+    deck?.completionHabitId ?? "",
+  );
   const [newPerDay, setNewPerDay] = useState(String(deck?.newPerDay ?? 10));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -966,6 +974,7 @@ function DeckFormInner({
       await onSave({
         title: title.trim(),
         planId: planId || null,
+        completionHabitId: completionHabitId || null,
         newPerDay: parsedLimit,
       });
       onClose();
@@ -1026,6 +1035,30 @@ function DeckFormInner({
         </div>
       </div>
 
+      <div className="space-y-1.5">
+        <Label htmlFor="deck-completion-habit">
+          Completion habit (marked done when daily queue is cleared)
+        </Label>
+        <select
+          id="deck-completion-habit"
+          value={completionHabitId}
+          onChange={(e) => setCompletionHabitId(e.target.value)}
+          className="h-9 w-full rounded-md border bg-transparent px-3 text-sm"
+          style={{
+            borderColor: "var(--color-border)",
+            color: "var(--color-inverse)",
+            background: "var(--color-surface)",
+          }}
+        >
+          <option value="">None</option>
+          {habits.map((h) => (
+            <option key={h.id} value={h.id}>
+              {h.name}
+            </option>
+          ))}
+        </select>
+      </div>
+
       {error && (
         <p className="text-xs" style={{ color: "var(--color-expense)" }}>
           {error}
@@ -1082,6 +1115,7 @@ export function StudyDeckDialog({
   onOpenChange,
   deck,
   plans,
+  habits,
   defaultPlanId,
   onSave,
   onDelete,
@@ -1097,6 +1131,7 @@ export function StudyDeckDialog({
             key={deck?.id ?? defaultPlanId ?? "new-deck"}
             deck={deck}
             plans={plans}
+            habits={habits}
             defaultPlanId={defaultPlanId}
             onSave={onSave}
             onDelete={onDelete}

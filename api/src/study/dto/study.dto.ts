@@ -506,6 +506,14 @@ export class CreateDeckDto {
   @IsString()
   planId?: string | null;
 
+  @ApiPropertyOptional({
+    nullable: true,
+    description: 'Habit marked done when daily review queue reaches zero',
+  })
+  @ValidateIf((_, v) => v !== null && v !== undefined)
+  @IsString()
+  completionHabitId?: string | null;
+
   @ApiPropertyOptional({ default: 10 })
   @IsOptional()
   @IsInt()
@@ -526,6 +534,14 @@ export class UpdateDeckDto {
   @ValidateIf((_, v) => v !== null && v !== undefined)
   @IsString()
   planId?: string | null;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    description: 'Habit marked done when daily review queue reaches zero',
+  })
+  @ValidateIf((_, v) => v !== null && v !== undefined)
+  @IsString()
+  completionHabitId?: string | null;
 
   @ApiPropertyOptional()
   @IsOptional()

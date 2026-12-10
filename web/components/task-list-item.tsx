@@ -6,7 +6,7 @@ import { EditTaskDialog, type EditTaskForm } from "@/components/edit-task-dialog
 import { TaskMetaChips } from "@/components/task-meta-chips";
 import { getOnAccentColor, getReadableItemColor } from "@/lib/color-utils";
 import { getHabitIconComponent } from "@/lib/habit-icons";
-import type { Subtask, Task, TaskArea, TaskKind, TaskStatus } from "@/lib/api";
+import type { Subtask, Task, TaskKind, TaskStatus } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useThemeStore } from "@/store/theme";
 
@@ -29,7 +29,7 @@ interface TaskListItemProps {
       details?: string;
       status?: TaskStatus;
       kind?: TaskKind;
-      area?: TaskArea | null;
+      area?: string | null;
       dropReason?: string;
     },
   ) => Promise<void>;

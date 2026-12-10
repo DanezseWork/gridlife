@@ -25,6 +25,7 @@
     "prisma:migrate:deploy": "prisma migrate deploy",
     "prisma:seed": "tsx prisma/seed.ts",
     "prisma:seed:prod": "node dist/prisma/seed.js",
+    "create-owner": "tsx src/cli/create-owner.ts",
     "deploy:prepare": "npm run prisma:migrate:deploy && npm run prisma:seed:prod"
   },
   "prisma": {
@@ -37,6 +38,7 @@
     "@nestjs/passport": "^11.0.5",
     "@nestjs/platform-express": "^11.0.1",
     "@nestjs/swagger": "^11.4.4",
+    "@nestjs/throttler": "^6.8.0",
     "@prisma/client": "^6.19.3",
     "bcrypt": "^6.0.0",
     "class-transformer": "^0.5.1",

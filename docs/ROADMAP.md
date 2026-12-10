@@ -11,6 +11,7 @@ What is done, what is next, and known gaps. Ask the owner before starting anythi
 - Replaced Notion Money Log, Tasks, and Daily Check-in as single source of truth: transaction categories, `excludeFromFlex`, and `0`-amount expenses; budget settings on `UserSettings` + Settings UI; open-loop tasks (`status`, `kind`, `area`) with an actionable Overdue section; `DailyCheckin` model and one-tap Check-in card; and the compact `gridlife.*` Claude SQL interface (see [DECISIONS.md](DECISIONS.md#d13-gridlife-replaces-notion-as-single-source-of-truth-claude-uses-a-compact-postgres-sql-interface-dec-9-2026) and [CLAUDE_INTERFACE.md](CLAUDE_INTERFACE.md)).
 - Added the **Study** tab (`/study`) to replace Anki: `StudyPlan`, `StudyPhase` (ordered unlocking + boss checkpoints), and `StudySession` ladders; `Deck`, `Card`, and `ReviewLog` scheduled server-side with `ts-fsrs` and per-deck `newPerDay` limits; Anki plain-text (`.txt`) and `.csv` import/export; derived XP, level curve, and `floorDay`-protected study streaks; automatic `linkedHabitId` and `"Anki"` habit completion; and `claude_study`, `add_cards`, `add_sessions`, `complete_session`, plus `claude_today.study` (see [DECISIONS.md](DECISIONS.md#d14-study-tab-with-derived-progression-and-server-side-fsrs-flashcards-replaces-anki-dec-9-2026)).
 - Rebuilt **Study Sessions** around evidence-based practice: versioned `content` v1 JSON validated in both NestJS and Postgres (`_validate_session_content`), kind templates (`build`, `rebuild`, `explain`, `checkpoint`), `StudyMaterial` library + `StudySessionMaterial` links, resumable `StudySessionAttempt` full-screen runner with interleaved warm-up deck cards, deliverable-gated reference answers (`+5 XP` deliverable bonus), `0–2` rubric self-assessment & ≥ 80% Solo boss checkpoint gating + `"Create fix session"`, clipboard AI prompt + JSON import + portable Plan Packs (`examples/study-packs/sql-fundamentals.json`), read-only finished-session display on Check-in, and `get_session`, `set_session_content`, `add_materials`, `session_report` (see [STUDY_SESSIONS.md](STUDY_SESSIONS.md) and [DECISIONS.md](DECISIONS.md#d15-structured-evidence-based-study-sessions-attempts-materials-library-and-plan-packs-dec-9-2026)).
+- Made Gridlife **publicly self-hostable** (**expand** step of expand → migrate → contract): per-user `Category`, `Area`, and `CheckinField` tables + Settings editors; `DailyCheckin.values` JSONB, `noSpend` toggle, and grouped pace calculation; configurable `budgetPeriod` (`monthly | semi_monthly | biweekly | weekly | none`), `periodAnchors`, `budgetTarget`, `floorDayLabel`, and `USD` default currency; `Deck.completionHabitId` replacing literal `"Anki"` matching; `gridlife._budget_period_bounds` + `gridlife.claude_config()` while keeping all existing SQL function names and dual-writing legacy columns; guarded first-run `/setup` (`SETUP_TOKEN`) + `npm run create-owner` + mobile-first `/onboarding` wizard; and production `JWT_SECRET` enforcement, `@nestjs/throttler` rate limiting, `NEXT_PUBLIC_DEMO_MODE`, and `ENABLE_SWAGGER` gating (see [DECISIONS.md](DECISIONS.md#d16-public-self-hostable-single-owner-architecture-via-expand--migrate--contract-dec-10-2026)).
 
 ## Next
 
@@ -26,11 +27,14 @@ Wrap `web` with Capacitor and install it on the owner's iPhone with a free Apple
 6. **Safe areas and polish.** The layout is already safe-area aware. Check the status bar, keyboard and the bottom tab bar on a notched iPhone. Add an app icon and splash.
 7. **Install guide** in the README: open `web/ios/App` in Xcode, sign with a personal team, run on the device, and re-sign every 7 days (or set up SideStore for auto-refresh).
 
-### 2. Small gaps
+### 2. Contract migration (follow-up PR)
+
+- After the expand migration is deployed and daily assistant workflows use `claude_config()`, `DailyCheckin.values`, `noSpend`, and `budgetPeriod`, drop the legacy columns (`DailyCheckin.bibleRecapDay / runKm / runSeconds / studySession / phoneOut` and `UserSettings.paydays / flexTargetPerHalf`) and remove dual-write paths.
+
+### 3. Small gaps
 
 - No restore UI for archived habits.
-- The default `currency` setting exists in the API but not in the Settings UI.
-- Lint errors that predate the December changes: 1 in `api` (unused `entry`), 4 in `web` (`react-hooks/set-state-in-effect`). New code should not add more.
+- Lint errors that predate the December changes: 2 in `api`, 4 in `web` (`react-hooks/set-state-in-effect` / `react-hooks/static-components`). New code should not add more.
 
 ## Not planned
 

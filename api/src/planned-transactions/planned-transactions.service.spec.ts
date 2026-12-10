@@ -6,7 +6,7 @@ describe('PlannedTransactionsService', () => {
   it('computes projection starting balances via Prisma findMany and groupBy without raw SQL', async () => {
     const walletFindMany = jest
       .fn()
-      .mockResolvedValue([{ id: 'wallet-1', currency: 'PHP' }]);
+      .mockResolvedValue([{ id: 'wallet-1', currency: 'USD' }]);
     const txGroupBy = jest
       .fn()
       .mockResolvedValueOnce([
@@ -39,6 +39,6 @@ describe('PlannedTransactionsService', () => {
     });
     expect(txGroupBy).toHaveBeenCalledTimes(2);
     expect(points).toHaveLength(7);
-    expect(points[0]?.totals).toEqual({ PHP: 750 });
+    expect(points[0]?.totals).toEqual({ USD: 750 });
   });
 });

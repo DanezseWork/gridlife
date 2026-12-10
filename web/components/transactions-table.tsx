@@ -23,7 +23,13 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import type { Transaction, Wallet } from "@/lib/api";
+import {
+  apiPaths,
+  peekCached,
+  type Category,
+  type Transaction,
+  type Wallet,
+} from "@/lib/api";
 import {
   formatMoney,
   resolveCurrency,
@@ -64,12 +70,22 @@ function matchesWallet(tx: Transaction, walletId: string): boolean {
 interface TransactionsTableProps {
   transactions: Transaction[];
   wallets: Wallet[];
+  categories?: Category[];
 }
 
 export function TransactionsTable({
   transactions,
   wallets,
+  categories,
 }: TransactionsTableProps) {
+  const categoryNameBySlug = useMemo(() => {
+    const pool =
+      categories ??
+      peekCached<Category[]>(apiPaths.allCategories) ??
+      peekCached<Category[]>(apiPaths.categories) ??
+      [];
+    return new Map(pool.map((c) => [c.slug, c.name]));
+  }, [categories]);
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
   const [walletFilter, setWalletFilter] = useState("");
   const [search, setSearch] = useState("");
@@ -255,13 +271,14 @@ export function TransactionsTable({
                         </span>
                         {tx.category && tx.category !== "other" && tx.category !== tx.type && (
                           <span
-                            className="shrink-0 rounded px-1.5 py-0.5 text-[10px] capitalize opacity-70"
+                            className="shrink-0 rounded px-1.5 py-0.5 text-[10px] opacity-70"
                             style={{
                               background: "var(--color-surface-subtle)",
                               border: "1px solid var(--color-border)",
                             }}
                           >
-                            {tx.category}
+                            {categoryNameBySlug.get(tx.category) ??
+                              tx.category.replace(/_/g, " ")}
                           </span>
                         )}
                         {tx.excludeFromFlex && (
@@ -272,7 +289,7 @@ export function TransactionsTable({
                               border: "1px solid var(--color-border)",
                             }}
                           >
-                            no-flex
+                            no-budget
                           </span>
                         )}
                       </div>

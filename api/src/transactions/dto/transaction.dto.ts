@@ -5,26 +5,10 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  MaxLength,
   Min,
   ValidateIf,
 } from 'class-validator';
-
-export const TRANSACTION_CATEGORIES = [
-  'food',
-  'transport',
-  'relationship',
-  'church',
-  'personal',
-  'treat',
-  'care',
-  'bills',
-  'savings',
-  'investment',
-  'income',
-  'other',
-] as const;
-
-export type TransactionCategory = (typeof TRANSACTION_CATEGORIES)[number];
 
 export class CreateTransactionDto {
   @ApiProperty({
@@ -49,16 +33,16 @@ export class CreateTransactionDto {
   date: string;
 
   @ApiPropertyOptional({
-    enum: TRANSACTION_CATEGORIES,
+    description: 'Category slug (validated against active user categories)',
     example: 'food',
   })
   @IsOptional()
   @IsString()
-  @IsIn(TRANSACTION_CATEGORIES)
-  category?: TransactionCategory;
+  @MaxLength(48)
+  category?: string;
 
   @ApiPropertyOptional({
-    description: 'Exclude one-off expense from half-month flex pool',
+    description: 'Exclude one-off expense from spending budget for this period',
     default: false,
   })
   @IsOptional()

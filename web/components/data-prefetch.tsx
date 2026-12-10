@@ -29,6 +29,9 @@ export function DataPrefetch() {
 
     const timer = window.setTimeout(() => {
       const todayKey = getTodayKey();
+      api.getCategories().catch(ignore);
+      api.getAreas().catch(ignore);
+      api.getCheckinFields().catch(ignore);
       api.getTasks(todayKey).catch(ignore);
       api.getOverdueTasks().catch(ignore);
       api.getCheckin(todayKey).catch(ignore);

@@ -18,14 +18,14 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { TaskListItem } from "@/components/task-list-item";
-import type { Task, TaskArea, TaskKind, TaskStatus } from "@/lib/api";
+import type { Task, TaskKind, TaskStatus } from "@/lib/api";
 
 type TaskUpdatePayload = {
   title: string;
   details?: string;
   status?: TaskStatus;
   kind?: TaskKind;
-  area?: TaskArea | null;
+  area?: string | null;
   dropReason?: string;
 };
 

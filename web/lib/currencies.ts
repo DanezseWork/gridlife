@@ -1,5 +1,4 @@
 export const CURRENCIES = [
-  { code: "PHP", label: "Philippine Peso", symbol: "₱" },
   { code: "USD", label: "US Dollar", symbol: "$" },
   { code: "EUR", label: "Euro", symbol: "€" },
   { code: "GBP", label: "British Pound", symbol: "£" },
@@ -7,6 +6,8 @@ export const CURRENCIES = [
   { code: "AUD", label: "Australian Dollar", symbol: "A$" },
   { code: "CAD", label: "Canadian Dollar", symbol: "C$" },
   { code: "SGD", label: "Singapore Dollar", symbol: "S$" },
+  { code: "CHF", label: "Swiss Franc", symbol: "CHF" },
+  { code: "PHP", label: "Philippine Peso", symbol: "₱" },
   { code: "INR", label: "Indian Rupee", symbol: "₹" },
   { code: "CNY", label: "Chinese Yuan", symbol: "¥" },
   { code: "KRW", label: "South Korean Won", symbol: "₩" },
@@ -16,12 +17,11 @@ export const CURRENCIES = [
   { code: "VND", label: "Vietnamese Dong", symbol: "₫" },
   { code: "HKD", label: "Hong Kong Dollar", symbol: "HK$" },
   { code: "NZD", label: "New Zealand Dollar", symbol: "NZ$" },
-  { code: "CHF", label: "Swiss Franc", symbol: "CHF" },
 ] as const;
 
 export type CurrencyCode = (typeof CURRENCIES)[number]["code"];
 
-export const DEFAULT_CURRENCY: CurrencyCode = "PHP";
+export const DEFAULT_CURRENCY: CurrencyCode = "USD";
 
 export const CURRENCY_CODES = CURRENCIES.map((c) => c.code);
 

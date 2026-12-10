@@ -316,7 +316,7 @@ describe('Study Progression, Content v1 Validator, Templates & Utils', () => {
   });
 
   describe('Anki Plain-Text & CSV Import/Export & Timezone Day Boundaries', () => {
-    it('round-trips Anki txt and csv exports and computes Asia/Manila day bounds', () => {
+    it('round-trips Anki txt and csv exports and computes day bounds across multiple timezones', () => {
       const ankiTxt = [
         '#separator:tab',
         '#html:false',
@@ -331,10 +331,19 @@ describe('Study Progression, Content v1 Validator, Templates & Utils', () => {
         parsed,
       );
 
-      const instant = new Date('2026-12-09T20:00:00.000Z');
-      expect(dateKeyInTimezone(instant, 'Asia/Manila')).toBe('2026-12-10');
-      const bounds = dayBoundsUtcForTimezone('2026-12-10', 'Asia/Manila');
-      expect(bounds.startUtc.toISOString()).toBe('2026-12-09T16:00:00.000Z');
+      const instant = new Date('2026-12-09T23:30:00.000Z');
+      expect(dateKeyInTimezone(instant, 'Europe/Berlin')).toBe('2026-12-10');
+      expect(dateKeyInTimezone(instant, 'America/New_York')).toBe('2026-12-09');
+      expect(dateKeyInTimezone(instant, 'Asia/Tokyo')).toBe('2026-12-10');
+      expect(dateKeyInTimezone(instant, 'UTC')).toBe('2026-12-09');
+
+      const berlinBounds = dayBoundsUtcForTimezone(
+        '2026-12-10',
+        'Europe/Berlin',
+      );
+      expect(berlinBounds.startUtc.toISOString()).toBe(
+        '2026-12-09T23:00:00.000Z',
+      );
     });
   });
 });

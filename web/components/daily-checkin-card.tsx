@@ -1,8 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Check } from "lucide-react";
-import type { DailyCheckin, DailyCheckinResponse } from "@/lib/api";
+import type {
+  CheckinField,
+  DailyCheckin,
+  DailyCheckinResponse,
+} from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 const inputStyle = {
@@ -10,8 +14,19 @@ const inputStyle = {
   border: "1px solid var(--color-border)",
 };
 
-export function formatRunSeconds(totalSeconds: number | null): string {
-  if (totalSeconds === null || totalSeconds <= 0) return "";
+const DISTANCE_UNITS = new Set([
+  "km",
+  "mi",
+  "mile",
+  "miles",
+  "m",
+  "yd",
+  "yds",
+]);
+
+export function formatDurationSeconds(totalSeconds: number | null): string {
+  if (totalSeconds === null || totalSeconds < 0) return "";
+  if (totalSeconds === 0) return "0:00";
   const hrs = Math.floor(totalSeconds / 3600);
   const mins = Math.floor((totalSeconds % 3600) / 60);
   const secs = totalSeconds % 60;
@@ -21,7 +36,7 @@ export function formatRunSeconds(totalSeconds: number | null): string {
   return `${mins}:${String(secs).padStart(2, "0")}`;
 }
 
-export function parseRunTimeToSeconds(raw: string): number | null | "invalid" {
+export function parseDurationToSeconds(raw: string): number | null | "invalid" {
   const trimmed = raw.trim();
   if (!trimmed) return null;
 
@@ -45,118 +60,267 @@ export function parseRunTimeToSeconds(raw: string): number | null | "invalid" {
   return Math.round(minutes * 60);
 }
 
-export function formatPaceMinPerKm(
-  km: number | null,
-  seconds: number | null,
-): string | null {
-  if (!km || !seconds || km <= 0 || seconds <= 0) return null;
-  const paceSeconds = Math.round(seconds / km);
-  const mins = Math.floor(paceSeconds / 60);
-  const secs = paceSeconds % 60;
-  return `${mins}:${String(secs).padStart(2, "0")} /km`;
+function normalizeDistanceUnitLabel(unit: string): string {
+  const lower = unit.trim().toLowerCase();
+  if (lower === "mile" || lower === "miles") return "mi";
+  if (lower === "yds") return "yd";
+  return unit.trim();
 }
 
-interface DailyCheckinCardProps {
+export function isDistanceUnit(unit: string | null | undefined): boolean {
+  if (!unit) return false;
+  return DISTANCE_UNITS.has(unit.trim().toLowerCase());
+}
+
+export function formatPacePerUnit(
+  distance: number | null,
+  seconds: number | null,
+  unit: string,
+): string | null {
+  if (!distance || !seconds || distance <= 0 || seconds <= 0) return null;
+  const paceSeconds = Math.round(seconds / distance);
+  const mins = Math.floor(paceSeconds / 60);
+  const secs = paceSeconds % 60;
+  return `${mins}:${String(secs).padStart(2, "0")} /${normalizeDistanceUnitLabel(unit)}`;
+}
+
+export function computeGroupPaceBadges(
+  fields: CheckinField[],
+  values: Record<string, unknown>,
+): string[] {
+  const byGroup = new Map<string, CheckinField[]>();
+  for (const field of fields) {
+    const g = field.group?.trim();
+    if (!g) continue;
+    const list = byGroup.get(g) ?? [];
+    list.push(field);
+    byGroup.set(g, list);
+  }
+
+  const badges: string[] = [];
+  for (const [, groupFields] of byGroup) {
+    const distField = groupFields.find(
+      (f) =>
+        (f.type === "decimal" || f.type === "integer") &&
+        isDistanceUnit(f.unit),
+    );
+    const durField = groupFields.find((f) => f.type === "duration");
+    if (!distField || !durField || !distField.unit) continue;
+
+    const rawDist = values[distField.key];
+    const rawDur = values[durField.key];
+    const dist =
+      typeof rawDist === "number"
+        ? rawDist
+        : typeof rawDist === "string" && rawDist.trim()
+          ? Number(rawDist)
+          : null;
+    const dur =
+      typeof rawDur === "number"
+        ? rawDur
+        : typeof rawDur === "string"
+          ? (() => {
+              const p = parseDurationToSeconds(rawDur);
+              return typeof p === "number" ? p : null;
+            })()
+          : null;
+
+    if (dist !== null && !Number.isNaN(dist) && dur !== null) {
+      const formatted = formatPacePerUnit(dist, dur, distField.unit);
+      if (formatted) badges.push(formatted);
+    }
+  }
+
+  return badges;
+}
+
+export interface DailyCheckinCardProps {
   date: string;
   data: DailyCheckinResponse | null;
+  fields: CheckinField[];
+  floorDayLabel?: string;
   editable: boolean;
   onSave: (payload: {
-    bibleRecapDay: number | null;
-    runKm: number | null;
-    runSeconds: number | null;
-    studySession: string | null;
+    values: Record<string, unknown>;
+    noSpend: boolean;
     floorDay: boolean;
-    phoneOut: boolean;
     notes: string | null;
   }) => Promise<void>;
 }
 
-function checkinSignature(checkin: DailyCheckin | null): string {
-  if (!checkin) return "empty";
+function checkinSignature(
+  checkin: DailyCheckin | null,
+  fields: CheckinField[],
+): string {
+  const fieldIds = fields.map((f) => `${f.id}:${f.archivedAt ?? ""}`).join(",");
+  if (!checkin) return `empty:${fieldIds}`;
   return [
     checkin.id,
-    checkin.bibleRecapDay ?? "",
-    checkin.runKm ?? "",
-    checkin.runSeconds ?? "",
-    checkin.studySession ?? "",
+    JSON.stringify(checkin.values ?? {}),
+    checkin.noSpend ? "1" : "0",
     checkin.floorDay ? "1" : "0",
-    checkin.phoneOut ? "1" : "0",
     checkin.notes ?? "",
+    fieldIds,
   ].join("|");
+}
+
+function initialDraftForField(
+  field: CheckinField,
+  values: Record<string, unknown>,
+): string | number | boolean | null {
+  const raw = values[field.key];
+  if (raw === undefined || raw === null) {
+    return field.type === "boolean" ? false : field.type === "rating" ? null : "";
+  }
+  if (field.type === "duration") {
+    return typeof raw === "number" ? formatDurationSeconds(raw) : String(raw);
+  }
+  if (field.type === "boolean") {
+    return Boolean(raw);
+  }
+  if (field.type === "rating") {
+    return typeof raw === "number" ? raw : Number(raw) || null;
+  }
+  return String(raw);
 }
 
 function EditableCheckinForm({
   checkin,
+  activeFields,
+  floorLabel,
   serverSpendingLogged,
   completedStudySessions,
   onSave,
 }: {
   checkin: DailyCheckin | null;
+  activeFields: CheckinField[];
+  floorLabel: string;
   serverSpendingLogged: boolean;
   completedStudySessions: string[];
   onSave: DailyCheckinCardProps["onSave"];
 }) {
-  const [bibleDay, setBibleDay] = useState(
-    checkin?.bibleRecapDay != null ? String(checkin.bibleRecapDay) : "",
-  );
-  const [studySession, setStudySession] = useState(
-    checkin?.studySession ?? "",
-  );
-  const [runKm, setRunKm] = useState(checkin?.runKm ?? "");
-  const [runTime, setRunTime] = useState(
-    formatRunSeconds(checkin?.runSeconds ?? null),
-  );
+  const storedValues = checkin?.values ?? {};
+  const [drafts, setDrafts] = useState<
+    Record<string, string | number | boolean | null>
+  >(() => {
+    const map: Record<string, string | number | boolean | null> = {};
+    for (const f of activeFields) {
+      map[f.key] = initialDraftForField(f, storedValues);
+    }
+    return map;
+  });
+
   const [floorDay, setFloorDay] = useState(checkin?.floorDay ?? false);
-  const [phoneOut, setPhoneOut] = useState(checkin?.phoneOut ?? false);
+  const [noSpend, setNoSpend] = useState(checkin?.noSpend ?? false);
   const [notes, setNotes] = useState(checkin?.notes ?? "");
   const [saving, setSaving] = useState(false);
   const [savedFlash, setSavedFlash] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const parsedKm = runKm.trim() ? Number(runKm.trim()) : null;
-  const parsedSeconds = parseRunTimeToSeconds(runTime);
-  const livePace =
-    parsedKm !== null &&
-    !Number.isNaN(parsedKm) &&
-    typeof parsedSeconds === "number"
-      ? formatPaceMinPerKm(parsedKm, parsedSeconds)
-      : null;
+  const livePaceBadges = useMemo(() => {
+    const previewValues: Record<string, unknown> = {};
+    for (const f of activeFields) {
+      previewValues[f.key] = drafts[f.key];
+    }
+    return computeGroupPaceBadges(activeFields, previewValues);
+  }, [activeFields, drafts]);
 
   const spendingLogged =
-    serverSpendingLogged || /no spend/i.test(notes);
+    serverSpendingLogged || noSpend || /no spend/i.test(notes);
+
+  const nonBooleanFields = activeFields.filter((f) => f.type !== "boolean");
+  const booleanFields = activeFields.filter((f) => f.type === "boolean");
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
 
-    const bibleVal = bibleDay.trim() ? Number(bibleDay.trim()) : null;
-    if (
-      bibleVal !== null &&
-      (!Number.isInteger(bibleVal) || bibleVal < 1 || bibleVal > 366)
-    ) {
-      setError("Bible Recap day must be between 1 and 366.");
-      return;
-    }
+    // Preserve archived field keys stored in checkin.values
+    const nextValues: Record<string, unknown> = { ...storedValues };
 
-    if (parsedKm !== null && (Number.isNaN(parsedKm) || parsedKm < 0)) {
-      setError("Run km must be 0 or greater.");
-      return;
-    }
+    for (const field of activeFields) {
+      const raw = drafts[field.key];
 
-    if (parsedSeconds === "invalid") {
-      setError("Run time should be mm:ss (e.g. 27:30).");
-      return;
+      if (field.type === "boolean") {
+        if (raw === true) {
+          nextValues[field.key] = true;
+        } else {
+          delete nextValues[field.key];
+        }
+        continue;
+      }
+
+      if (field.type === "rating") {
+        if (raw === null || raw === "" || raw === undefined) {
+          delete nextValues[field.key];
+        } else {
+          const num = Number(raw);
+          const min = field.min ?? 1;
+          const max = field.max ?? 5;
+          if (!Number.isInteger(num) || num < min || num > max) {
+            setError(`${field.label} must be between ${min} and ${max}.`);
+            return;
+          }
+          nextValues[field.key] = num;
+        }
+        continue;
+      }
+
+      const str = typeof raw === "string" ? raw.trim() : String(raw ?? "").trim();
+      if (!str) {
+        delete nextValues[field.key];
+        continue;
+      }
+
+      if (field.type === "text") {
+        nextValues[field.key] = str;
+        continue;
+      }
+
+      if (field.type === "duration") {
+        const parsed = parseDurationToSeconds(str);
+        if (parsed === "invalid" || parsed === null) {
+          setError(`${field.label} should be mm:ss (e.g. 27:30).`);
+          return;
+        }
+        if (field.min !== null && parsed < field.min) {
+          setError(`${field.label} must be at least ${field.min}s.`);
+          return;
+        }
+        if (field.max !== null && parsed > field.max) {
+          setError(`${field.label} must be at most ${field.max}s.`);
+          return;
+        }
+        nextValues[field.key] = parsed;
+        continue;
+      }
+
+      const num = Number(str);
+      if (Number.isNaN(num)) {
+        setError(`${field.label} must be a valid number.`);
+        return;
+      }
+      if (field.type === "integer" && !Number.isInteger(num)) {
+        setError(`${field.label} must be a whole number.`);
+        return;
+      }
+      if (field.min !== null && num < field.min) {
+        setError(`${field.label} must be at least ${field.min}.`);
+        return;
+      }
+      if (field.max !== null && num > field.max) {
+        setError(`${field.label} must be at most ${field.max}.`);
+        return;
+      }
+      nextValues[field.key] = num;
     }
 
     setSaving(true);
     try {
       await onSave({
-        bibleRecapDay: bibleVal,
-        runKm: parsedKm,
-        runSeconds: parsedSeconds,
-        studySession: studySession.trim() || null,
+        values: nextValues,
+        noSpend,
         floorDay,
-        phoneOut,
         notes: notes.trim() || null,
       });
       setSavedFlash(true);
@@ -174,7 +338,7 @@ function EditableCheckinForm({
       className="app-card mb-4 space-y-3 rounded-2xl p-3.5 sm:p-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <h2 className="text-xs font-semibold tracking-wide uppercase opacity-75 sm:text-sm">
             Daily check-in
           </h2>
@@ -197,16 +361,17 @@ function EditableCheckinForm({
             {spendingLogged && <Check className="h-3 w-3" strokeWidth={2.5} />}
             {spendingLogged ? "Spend logged" : "Spend not logged"}
           </span>
-          {livePace && (
+          {livePaceBadges.map((pace) => (
             <span
+              key={pace}
               className="rounded-md px-2 py-0.5 font-data text-[11px] font-medium"
               style={{
                 background: "var(--color-accent-surface)",
               }}
             >
-              {livePace}
+              {pace}
             </span>
-          )}
+          ))}
           {completedStudySessions.length > 0 && (
             <span
               className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium"
@@ -229,96 +394,167 @@ function EditableCheckinForm({
         </button>
       </div>
 
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <label className="space-y-1">
-          <span className="block text-[11px] opacity-55">Bible Recap day</span>
-          <input
-            type="number"
-            inputMode="numeric"
-            min={1}
-            max={366}
-            placeholder="Day #"
-            value={bibleDay}
-            onChange={(e) => setBibleDay(e.target.value)}
-            className="font-data min-h-9 w-full rounded-lg px-2.5 py-1.5 text-xs sm:text-sm"
-            style={inputStyle}
-          />
-        </label>
+      {nonBooleanFields.length > 0 && (
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {nonBooleanFields.map((field) => {
+            const val = drafts[field.key];
+            const labelSuffix =
+              field.type === "duration"
+                ? " (mm:ss)"
+                : field.unit
+                  ? ` (${field.unit})`
+                  : "";
 
-        <label className="space-y-1">
-          <span className="block text-[11px] opacity-55">Study session</span>
-          <input
-            type="text"
-            placeholder="e.g. SQL 3"
-            value={studySession}
-            onChange={(e) => setStudySession(e.target.value)}
-            className="min-h-9 w-full rounded-lg px-2.5 py-1.5 text-xs sm:text-sm"
-            style={inputStyle}
-          />
-        </label>
+            if (field.type === "rating") {
+              const min = Math.round(field.min ?? 1);
+              const max = Math.round(field.max ?? 5);
+              const count = Math.max(1, Math.min(10, max - min + 1));
+              const options = Array.from({ length: count }, (_, i) => min + i);
+              return (
+                <div key={field.id} className="space-y-1">
+                  <span className="block truncate text-[11px] opacity-55">
+                    {field.label}
+                  </span>
+                  <div className="flex min-h-9 gap-1">
+                    {options.map((n) => {
+                      const active = val === n;
+                      return (
+                        <button
+                          key={n}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() =>
+                            setDrafts((prev) => ({
+                              ...prev,
+                              [field.key]: active ? null : n,
+                            }))
+                          }
+                          className={cn(
+                            "font-data min-h-9 flex-1 rounded-lg border text-xs font-medium transition-colors",
+                            active
+                              ? "chip-active"
+                              : "border-[var(--color-border)] opacity-70 hover:opacity-100",
+                          )}
+                        >
+                          {n}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            }
 
-        <label className="space-y-1">
-          <span className="block text-[11px] opacity-55">Run (km)</span>
-          <input
-            type="number"
-            inputMode="decimal"
-            step="0.01"
-            min={0}
-            placeholder="0.0"
-            value={runKm}
-            onChange={(e) => setRunKm(e.target.value)}
-            className="font-data min-h-9 w-full rounded-lg px-2.5 py-1.5 text-xs sm:text-sm"
-            style={inputStyle}
-          />
-        </label>
+            const isNumeric =
+              field.type === "integer" || field.type === "decimal";
 
-        <label className="space-y-1">
-          <span className="block text-[11px] opacity-55">Run time (mm:ss)</span>
-          <input
-            type="text"
-            placeholder="27:30"
-            value={runTime}
-            onChange={(e) => setRunTime(e.target.value)}
-            className="font-data min-h-9 w-full rounded-lg px-2.5 py-1.5 text-xs sm:text-sm"
-            style={inputStyle}
-          />
-        </label>
-      </div>
+            return (
+              <label key={field.id} className="space-y-1">
+                <span className="block truncate text-[11px] opacity-55">
+                  {field.label}
+                  {labelSuffix}
+                </span>
+                <input
+                  type={isNumeric ? "number" : "text"}
+                  inputMode={
+                    field.type === "integer"
+                      ? "numeric"
+                      : field.type === "decimal"
+                        ? "decimal"
+                        : undefined
+                  }
+                  step={
+                    field.type === "integer"
+                      ? "1"
+                      : field.type === "decimal"
+                        ? "any"
+                        : undefined
+                  }
+                  min={isNumeric && field.min !== null ? field.min : undefined}
+                  max={isNumeric && field.max !== null ? field.max : undefined}
+                  placeholder={
+                    field.placeholder ??
+                    (field.type === "duration" ? "27:30" : undefined)
+                  }
+                  value={typeof val === "string" ? val : String(val ?? "")}
+                  onChange={(e) =>
+                    setDrafts((prev) => ({
+                      ...prev,
+                      [field.key]: e.target.value,
+                    }))
+                  }
+                  className={cn(
+                    "min-h-9 w-full rounded-lg px-2.5 py-1.5 text-xs sm:text-sm",
+                    (isNumeric || field.type === "duration") && "font-data",
+                  )}
+                  style={inputStyle}
+                />
+              </label>
+            );
+          })}
+        </div>
+      )}
 
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-        <div className="flex shrink-0 gap-2">
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
             aria-pressed={floorDay}
             onClick={() => setFloorDay((v) => !v)}
             className={cn(
-              "min-h-9 flex-1 rounded-lg border px-3 py-1.5 text-xs transition-colors sm:flex-none",
+              "min-h-9 rounded-lg border px-3 py-1.5 text-xs transition-colors",
               floorDay
                 ? "chip-active"
                 : "border-[var(--color-border)] opacity-70 hover:opacity-100",
             )}
           >
-            Floor day
+            {floorLabel}
           </button>
+
           <button
             type="button"
-            aria-pressed={phoneOut}
-            onClick={() => setPhoneOut((v) => !v)}
+            aria-pressed={noSpend}
+            onClick={() => setNoSpend((v) => !v)}
             className={cn(
-              "min-h-9 flex-1 rounded-lg border px-3 py-1.5 text-xs transition-colors sm:flex-none",
-              phoneOut
+              "min-h-9 rounded-lg border px-3 py-1.5 text-xs transition-colors",
+              noSpend
                 ? "chip-active"
                 : "border-[var(--color-border)] opacity-70 hover:opacity-100",
             )}
           >
-            Phone out
+            No spend
           </button>
+
+          {booleanFields.map((field) => {
+            const checked = Boolean(drafts[field.key]);
+            return (
+              <button
+                key={field.id}
+                type="button"
+                aria-pressed={checked}
+                onClick={() =>
+                  setDrafts((prev) => ({
+                    ...prev,
+                    [field.key]: !checked,
+                  }))
+                }
+                className={cn(
+                  "min-h-9 rounded-lg border px-3 py-1.5 text-xs transition-colors",
+                  checked
+                    ? "chip-active"
+                    : "border-[var(--color-border)] opacity-70 hover:opacity-100",
+                )}
+              >
+                {field.label}
+              </button>
+            );
+          })}
         </div>
 
         <input
           type="text"
           aria-label="Check-in notes"
-          placeholder='Notes (type "no spend" on zero-spend days)'
+          placeholder="Notes (optional)"
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
           className="min-h-9 min-w-0 flex-1 rounded-lg px-2.5 py-1.5 text-xs sm:text-sm"
@@ -335,36 +571,74 @@ function EditableCheckinForm({
   );
 }
 
+function formatReadOnlyFieldSummary(
+  field: CheckinField,
+  rawVal: unknown,
+): string | null {
+  if (rawVal === null || rawVal === undefined || rawVal === "") return null;
+  if (field.type === "boolean") {
+    return rawVal === true ? field.label : null;
+  }
+  if (field.type === "duration") {
+    const secs = typeof rawVal === "number" ? rawVal : Number(rawVal);
+    if (Number.isNaN(secs)) return null;
+    return `${field.label}: ${formatDurationSeconds(secs)}`;
+  }
+  if (field.type === "rating") {
+    const max = field.max ?? 5;
+    return `${field.label}: ${String(rawVal)}/${max}`;
+  }
+  const unit = field.unit ? ` ${field.unit}` : "";
+  return `${field.label}: ${String(rawVal)}${unit}`;
+}
+
 export function DailyCheckinCard({
   date,
   data,
+  fields,
+  floorDayLabel = "Rest day",
   editable,
   onSave,
 }: DailyCheckinCardProps) {
   const checkin = data?.checkin ?? null;
   const spendingLogged = data?.spendingLogged ?? false;
   const completedStudySessions = data?.completedStudySessions ?? [];
+  const activeFields = useMemo(
+    () => fields.filter((f) => !f.archivedAt),
+    [fields],
+  );
+  const floorLabel = floorDayLabel.trim() || "Rest day";
 
   if (!editable) {
     if (!checkin && completedStudySessions.length === 0) return null;
 
-    const km = checkin?.runKm ? Number(checkin.runKm) : null;
-    const pace = formatPaceMinPerKm(km, checkin?.runSeconds ?? null);
+    const values = checkin?.values ?? {};
+    const knownKeys = new Set(fields.map((f) => f.key));
+    const paceBadges = computeGroupPaceBadges(fields, values);
+
+    const fieldItems = [
+      ...fields.map((f) => formatReadOnlyFieldSummary(f, values[f.key])),
+      ...Object.entries(values)
+        .filter(([k]) => !knownKeys.has(k))
+        .map(([k, v]) => {
+          const pretty = k.replace(/_/g, " ");
+          if (typeof v === "boolean") return v ? pretty : null;
+          if (v === null || v === undefined || v === "") return null;
+          return `${pretty}: ${String(v)}`;
+        }),
+    ].filter((item): item is string => Boolean(item));
+
     const summaryItems = [
-      checkin?.bibleRecapDay != null ? `Bible Day ${checkin.bibleRecapDay}` : null,
+      ...fieldItems,
+      ...paceBadges,
       completedStudySessions.length > 0
         ? `Study: ${completedStudySessions.join(", ")}`
         : null,
-      checkin?.studySession ? `Study: ${checkin.studySession}` : null,
-      km != null
-        ? `Run: ${km} km${
-            checkin?.runSeconds ? ` (${formatRunSeconds(checkin.runSeconds)})` : ""
-          }${pace ? ` · ${pace}` : ""}`
-        : null,
-      checkin?.floorDay ? "Floor day" : null,
-      checkin?.phoneOut ? "Phone out" : null,
-      spendingLogged ? "Spend logged" : null,
+      checkin?.floorDay ? floorLabel : null,
+      checkin?.noSpend ? "No spend" : spendingLogged ? "Spend logged" : null,
     ].filter(Boolean);
+
+    if (summaryItems.length === 0 && !checkin?.notes) return null;
 
     return (
       <section className="app-card mb-4 space-y-1.5 rounded-2xl p-3.5 sm:p-4">
@@ -385,8 +659,10 @@ export function DailyCheckinCard({
 
   return (
     <EditableCheckinForm
-      key={`${date}:${checkinSignature(checkin)}`}
+      key={`${date}:${checkinSignature(checkin, activeFields)}`}
       checkin={checkin}
+      activeFields={activeFields}
+      floorLabel={floorLabel}
       serverSpendingLogged={spendingLogged}
       completedStudySessions={completedStudySessions}
       onSave={onSave}
