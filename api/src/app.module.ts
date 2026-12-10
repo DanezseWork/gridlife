@@ -9,6 +9,7 @@ import { CheckinsModule } from './checkins/checkins.module';
 import { LoggingInterceptor } from './common/interceptors/logging.interceptor';
 import { ResponseInterceptor } from './common/interceptors/response.interceptor';
 import { TimezoneMiddleware } from './common/middleware/timezone.middleware';
+import { FinanceModule } from './finance/finance.module';
 import { HabitsModule } from './habits/habits.module';
 import { HealthController } from './health.controller';
 import { PlannedTransactionsModule } from './planned-transactions/planned-transactions.module';
@@ -41,6 +42,7 @@ import { WalletsModule } from './wallets/wallets.module';
     WalletsModule,
     TransactionsModule,
     PlannedTransactionsModule,
+    FinanceModule,
     SettingsModule,
     StudyModule,
   ],

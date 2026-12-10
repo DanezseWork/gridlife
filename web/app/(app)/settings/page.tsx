@@ -373,6 +373,8 @@ function CategoriesEditorCard({
   );
 
   const activeList = categories.filter((c) => !c.archivedAt);
+  const expenseCategories = activeList.filter((c) => c.kind !== "income");
+  const incomeCategories = activeList.filter((c) => c.kind === "income");
   const archivedList = categories.filter((c) => Boolean(c.archivedAt));
 
   async function refresh() {
@@ -383,14 +385,25 @@ function CategoriesEditorCard({
     onChanged(all);
   }
 
-  async function handleDragEnd(event: DragEndEvent) {
+  async function handleSectionDragEnd(
+    section: "expense" | "income",
+    event: DragEndEvent,
+  ) {
     const { active, over } = event;
     if (!over || active.id === over.id) return;
-    const oldIdx = activeList.findIndex((c) => c.id === active.id);
-    const newIdx = activeList.findIndex((c) => c.id === over.id);
+
+    const sectionList =
+      section === "expense" ? expenseCategories : incomeCategories;
+    const oldIdx = sectionList.findIndex((c) => c.id === active.id);
+    const newIdx = sectionList.findIndex((c) => c.id === over.id);
     if (oldIdx < 0 || newIdx < 0) return;
 
-    const reorderedActive = arrayMove(activeList, oldIdx, newIdx);
+    const moved = arrayMove(sectionList, oldIdx, newIdx);
+    const reorderedActive =
+      section === "expense"
+        ? [...moved, ...incomeCategories]
+        : [...expenseCategories, ...moved];
+
     const fullIds = [
       ...reorderedActive.map((c) => c.id),
       ...archivedList.map((c) => c.id),
@@ -458,6 +471,127 @@ function CategoriesEditorCard({
     }
   }
 
+  function renderCategoryRows(list: Category[]) {
+    return (
+      <ul className="space-y-2">
+        {list.map((cat) => (
+          <SortableRowShell key={cat.id} id={cat.id}>
+            {({ attributes, listeners }) => (
+              <div className="rounded-xl border border-[var(--color-border)] p-2.5">
+                {editingId === cat.id ? (
+                  <div className="space-y-2.5">
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <Input
+                        value={editName}
+                        onChange={(e) => setEditName(e.target.value)}
+                        className="min-h-9 text-xs sm:text-sm"
+                      />
+                      <SelectPicker
+                        value={editKind}
+                        onChange={(v) => setEditKind(v as CategoryKind)}
+                        options={[
+                          { value: "expense", label: "Expense" },
+                          { value: "income", label: "Income" },
+                          { value: "both", label: "Both" },
+                        ]}
+                      />
+                    </div>
+                    {editKind !== "income" && (
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="opacity-75">
+                          Counts toward spending budget
+                        </span>
+                        <ToggleSwitch
+                          checked={editCountsBudget}
+                          onCheckedChange={setEditCountsBudget}
+                          aria-label="Counts toward spending budget"
+                        />
+                      </div>
+                    )}
+                    <div className="flex justify-end gap-1.5">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => setEditingId(null)}
+                        className="h-8 px-2.5 text-xs"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="accent"
+                        disabled={busy}
+                        onClick={() => void handleSaveEdit(cat.id)}
+                        className="h-8 px-3 text-xs"
+                      >
+                        <Check className="mr-1 h-3.5 w-3.5" />
+                        Save
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <button
+                        type="button"
+                        aria-label={`Reorder ${cat.name}`}
+                        className="touch-none rounded p-1 opacity-45 hover:opacity-100"
+                        {...attributes}
+                        {...listeners}
+                      >
+                        <GripVertical className="h-4 w-4" />
+                      </button>
+                      <span
+                        className="h-2.5 w-2.5 shrink-0 rounded-full"
+                        style={{ background: cat.color }}
+                      />
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-medium sm:text-sm">
+                          {cat.name}
+                        </p>
+                        <p className="font-mono text-[10px] opacity-50">
+                          {cat.slug} · {cat.kind}
+                          {cat.kind !== "income" && !cat.countsTowardBudget
+                            ? " · excluded from budget"
+                            : ""}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        aria-label={`Edit ${cat.name}`}
+                        onClick={() => {
+                          setEditingId(cat.id);
+                          setEditName(cat.name);
+                          setEditKind(cat.kind);
+                          setEditCountsBudget(cat.countsTowardBudget);
+                        }}
+                        className="rounded-md p-1.5 opacity-60 hover:opacity-100"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Archive ${cat.name}`}
+                        disabled={busy || activeList.length <= 1}
+                        onClick={() => void handleToggleArchive(cat)}
+                        className="rounded-md p-1.5 opacity-60 hover:opacity-100 disabled:opacity-25"
+                      >
+                        <Archive className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </SortableRowShell>
+        ))}
+      </ul>
+    );
+  }
+
   return (
     <HoloCard className="space-y-4">
       <div className="flex items-center justify-between gap-2">
@@ -484,130 +618,43 @@ function CategoriesEditorCard({
       <DndContext
         sensors={sensors}
         collisionDetection={closestCenter}
-        onDragEnd={(e) => void handleDragEnd(e)}
+        onDragEnd={(e) => void handleSectionDragEnd("expense", e)}
       >
         <SortableContext
-          items={activeList.map((c) => c.id)}
+          items={expenseCategories.map((c) => c.id)}
           strategy={verticalListSortingStrategy}
         >
-          <ul className="space-y-2">
-            {activeList.map((cat) => (
-              <SortableRowShell key={cat.id} id={cat.id}>
-                {({ attributes, listeners }) => (
-                  <div className="rounded-xl border border-[var(--color-border)] p-2.5">
-                    {editingId === cat.id ? (
-                      <div className="space-y-2.5">
-                        <div className="grid gap-2 sm:grid-cols-2">
-                          <Input
-                            value={editName}
-                            onChange={(e) => setEditName(e.target.value)}
-                            className="min-h-9 text-xs sm:text-sm"
-                          />
-                          <SelectPicker
-                            value={editKind}
-                            onChange={(v) => setEditKind(v as CategoryKind)}
-                            options={[
-                              { value: "expense", label: "Expense" },
-                              { value: "income", label: "Income" },
-                              { value: "both", label: "Both" },
-                            ]}
-                          />
-                        </div>
-                        {editKind !== "income" && (
-                          <div className="flex items-center justify-between text-xs">
-                            <span className="opacity-75">
-                              Counts toward spending budget
-                            </span>
-                            <ToggleSwitch
-                              checked={editCountsBudget}
-                              onCheckedChange={setEditCountsBudget}
-                              aria-label="Counts toward spending budget"
-                            />
-                          </div>
-                        )}
-                        <div className="flex justify-end gap-1.5">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            onClick={() => setEditingId(null)}
-                            className="h-8 px-2.5 text-xs"
-                          >
-                            <X className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="accent"
-                            disabled={busy}
-                            onClick={() => void handleSaveEdit(cat.id)}
-                            className="h-8 px-3 text-xs"
-                          >
-                            <Check className="mr-1 h-3.5 w-3.5" />
-                            Save
-                          </Button>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex min-w-0 items-center gap-2">
-                          <button
-                            type="button"
-                            aria-label={`Reorder ${cat.name}`}
-                            className="touch-none rounded p-1 opacity-45 hover:opacity-100"
-                            {...attributes}
-                            {...listeners}
-                          >
-                            <GripVertical className="h-4 w-4" />
-                          </button>
-                          <span
-                            className="h-2.5 w-2.5 shrink-0 rounded-full"
-                            style={{ background: cat.color }}
-                          />
-                          <div className="min-w-0">
-                            <p className="truncate text-xs font-medium sm:text-sm">
-                              {cat.name}
-                            </p>
-                            <p className="font-mono text-[10px] opacity-50">
-                              {cat.slug} · {cat.kind}
-                              {cat.kind !== "income" && !cat.countsTowardBudget
-                                ? " · excluded from budget"
-                                : ""}
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="flex shrink-0 items-center gap-1">
-                          <button
-                            type="button"
-                            aria-label={`Edit ${cat.name}`}
-                            onClick={() => {
-                              setEditingId(cat.id);
-                              setEditName(cat.name);
-                              setEditKind(cat.kind);
-                              setEditCountsBudget(cat.countsTowardBudget);
-                            }}
-                            className="rounded-md p-1.5 opacity-60 hover:opacity-100"
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            aria-label={`Archive ${cat.name}`}
-                            disabled={busy || activeList.length <= 1}
-                            onClick={() => void handleToggleArchive(cat)}
-                            className="rounded-md p-1.5 opacity-60 hover:opacity-100 disabled:opacity-25"
-                          >
-                            <Archive className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </SortableRowShell>
-            ))}
-          </ul>
+          {renderCategoryRows(expenseCategories)}
         </SortableContext>
       </DndContext>
+
+      <div className="space-y-2.5 border-t border-[var(--color-border)] pt-3.5">
+        <div>
+          <h3 className="text-sm font-semibold tracking-tight">
+            Income sources
+          </h3>
+          <p className="mt-0.5 text-xs opacity-55">
+            Shown as source chips when logging or expecting income.
+          </p>
+        </div>
+
+        {incomeCategories.length === 0 ? (
+          <p className="text-xs opacity-55">No dedicated income sources yet.</p>
+        ) : (
+          <DndContext
+            sensors={sensors}
+            collisionDetection={closestCenter}
+            onDragEnd={(e) => void handleSectionDragEnd("income", e)}
+          >
+            <SortableContext
+              items={incomeCategories.map((c) => c.id)}
+              strategy={verticalListSortingStrategy}
+            >
+              {renderCategoryRows(incomeCategories)}
+            </SortableContext>
+          </DndContext>
+        )}
+      </div>
 
       {showArchived && archivedList.length > 0 && (
         <ul className="space-y-1.5 border-t border-[var(--color-border)] pt-3">

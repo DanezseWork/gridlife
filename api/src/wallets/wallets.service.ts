@@ -7,7 +7,11 @@ import {
 import { Prisma } from '@prisma/client';
 import { parseDateKey, todayDateKey } from '../common/date.utils';
 import { PrismaService } from '../prisma.service';
-import { CreateWalletDto, UpdateWalletDto } from './dto/wallet.dto';
+import {
+  AdjustWalletBalanceDto,
+  CreateWalletDto,
+  UpdateWalletDto,
+} from './dto/wallet.dto';
 
 export interface WalletWithBalance {
   id: string;
@@ -104,6 +108,7 @@ export class WalletsService {
               userId,
               type: 'income',
               category: 'income',
+              isAdjustment: true,
               amount,
               date,
               note: 'Initial balance',
@@ -117,6 +122,7 @@ export class WalletsService {
               type: 'expense',
               category: 'other',
               excludeFromFlex: true,
+              isAdjustment: true,
               amount,
               date,
               note: 'Opening debt',
@@ -160,6 +166,114 @@ export class WalletsService {
     }
 
     await this.prisma.wallet.delete({ where: { id: walletId } });
+  }
+
+  async adjustBalance(
+    userId: string,
+    walletId: string,
+    dto: AdjustWalletBalanceDto,
+  ) {
+    await this.ensureOwnership(userId, walletId);
+
+    const today = todayDateKey();
+    const dateKey = dto.date ?? today;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) {
+      throw new BadRequestException('Invalid date format');
+    }
+    if (dateKey > today) {
+      throw new BadRequestException('Adjustment date cannot be in the future');
+    }
+
+    const date = parseDateKey(dateKey);
+    const target = new Prisma.Decimal(dto.targetBalance);
+    const note = dto.note?.trim() || 'Balance adjustment';
+
+    return this.prisma.$transaction(async (prisma) => {
+      const [wallet, incomingAgg, outgoingAgg] = await Promise.all([
+        prisma.wallet.findUniqueOrThrow({ where: { id: walletId } }),
+        prisma.transaction.aggregate({
+          where: { userId, toWalletId: walletId },
+          _sum: { amount: true },
+        }),
+        prisma.transaction.aggregate({
+          where: { userId, fromWalletId: walletId },
+          _sum: { amount: true },
+        }),
+      ]);
+
+      const zero = new Prisma.Decimal(0);
+      const currentBalance = (incomingAgg._sum.amount ?? zero).minus(
+        outgoingAgg._sum.amount ?? zero,
+      );
+      const delta = target.minus(currentBalance);
+
+      if (delta.isZero()) {
+        return {
+          wallet: {
+            id: wallet.id,
+            name: wallet.name,
+            currency: wallet.currency,
+            color: wallet.color,
+            icon: wallet.icon,
+            createdAt: wallet.createdAt,
+            balance: currentBalance.toString(),
+          },
+          transaction: null,
+        };
+      }
+
+      const tx = delta.greaterThan(0)
+        ? await prisma.transaction.create({
+            data: {
+              userId,
+              type: 'income',
+              category: 'income',
+              isAdjustment: true,
+              excludeFromFlex: false,
+              amount: delta,
+              date,
+              note,
+              toWalletId: wallet.id,
+            },
+            include: {
+              fromWallet: { select: { id: true, name: true, currency: true } },
+              toWallet: { select: { id: true, name: true, currency: true } },
+            },
+          })
+        : await prisma.transaction.create({
+            data: {
+              userId,
+              type: 'expense',
+              category: 'other',
+              isAdjustment: true,
+              excludeFromFlex: true,
+              amount: delta.abs(),
+              date,
+              note,
+              fromWalletId: wallet.id,
+            },
+            include: {
+              fromWallet: { select: { id: true, name: true, currency: true } },
+              toWallet: { select: { id: true, name: true, currency: true } },
+            },
+          });
+
+      return {
+        wallet: {
+          id: wallet.id,
+          name: wallet.name,
+          currency: wallet.currency,
+          color: wallet.color,
+          icon: wallet.icon,
+          createdAt: wallet.createdAt,
+          balance: target.toString(),
+        },
+        transaction: {
+          ...tx,
+          amount: tx.amount.toString(),
+        },
+      };
+    });
   }
 
   private async ensureOwnership(userId: string, walletId: string) {

@@ -49,6 +49,15 @@ export class CreateTransactionDto {
   @IsBoolean()
   excludeFromFlex?: boolean;
 
+  @ApiPropertyOptional({
+    description:
+      'Mark as balance adjustment (updates wallet balance but excluded from income, expense, cash-flow, and budget totals)',
+    default: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  isAdjustment?: boolean;
+
   @ApiPropertyOptional({ example: 'Coffee' })
   @IsOptional()
   @IsString()
@@ -73,4 +82,65 @@ export class CreateTransactionDto {
   )
   @IsString()
   toWalletId?: string;
+}
+
+export class UpdateTransactionDto {
+  @ApiPropertyOptional({
+    enum: ['income', 'expense', 'transfer'],
+    example: 'expense',
+  })
+  @IsOptional()
+  @IsIn(['income', 'expense', 'transfer'])
+  type?: 'income' | 'expense' | 'transfer';
+
+  @ApiPropertyOptional({ minimum: 0, example: 45 })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  amount?: number;
+
+  @ApiPropertyOptional({
+    description: 'Transaction date (YYYY-MM-DD)',
+    example: '2026-06-18',
+  })
+  @IsOptional()
+  @IsString()
+  date?: string;
+
+  @ApiPropertyOptional({
+    description: 'Category slug',
+    example: 'food',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(48)
+  category?: string;
+
+  @ApiPropertyOptional({ example: false })
+  @IsOptional()
+  @IsBoolean()
+  excludeFromFlex?: boolean;
+
+  @ApiPropertyOptional({ example: false })
+  @IsOptional()
+  @IsBoolean()
+  isAdjustment?: boolean;
+
+  @ApiPropertyOptional({ example: 'Updated note', nullable: true })
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsString()
+  note?: string | null;
+
+  @ApiPropertyOptional({ example: 'wallet-uuid', nullable: true })
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsString()
+  fromWalletId?: string | null;
+
+  @ApiPropertyOptional({ example: 'wallet-uuid', nullable: true })
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsString()
+  toWalletId?: string | null;
 }

@@ -110,4 +110,49 @@ describe('WalletsService', () => {
       },
     ]);
   });
+
+  it('marks opening balance and opening debt transactions with isAdjustment=true', async () => {
+    const txCreate = jest.fn().mockResolvedValue({});
+    const walletCreate = jest
+      .fn()
+      .mockResolvedValue({ id: 'wallet-new', currency: 'USD' });
+
+    const prisma = {
+      userSettings: {
+        findUnique: jest.fn().mockResolvedValue({ currency: 'USD' }),
+      },
+      $transaction: jest.fn(
+        async (fn: (client: Record<string, unknown>) => Promise<unknown>) =>
+          fn({
+            wallet: { create: walletCreate },
+            transaction: { create: txCreate },
+          }),
+      ),
+    } as unknown as PrismaService;
+
+    const service = new WalletsService(prisma);
+
+    await service.create('user-1', { name: 'Checking', initialAmount: 500 });
+    expect(txCreate).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          type: 'income',
+          note: 'Initial balance',
+          isAdjustment: true,
+        }) as unknown,
+      }),
+    );
+
+    await service.create('user-1', { name: 'Card', initialAmount: -200 });
+    expect(txCreate).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          type: 'expense',
+          note: 'Opening debt',
+          excludeFromFlex: true,
+          isAdjustment: true,
+        }) as unknown,
+      }),
+    );
+  });
 });

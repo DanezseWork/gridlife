@@ -35,6 +35,7 @@ import {
   resolveCurrency,
   type CurrencyCode,
 } from "@/lib/currencies";
+import { parseDateKey } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 
 const typeConfig = {
@@ -71,12 +72,14 @@ interface TransactionsTableProps {
   transactions: Transaction[];
   wallets: Wallet[];
   categories?: Category[];
+  onSelectTransaction?: (tx: Transaction) => void;
 }
 
 export function TransactionsTable({
   transactions,
   wallets,
   categories,
+  onSelectTransaction,
 }: TransactionsTableProps) {
   const categoryNameBySlug = useMemo(() => {
     const pool =
@@ -101,6 +104,7 @@ export function TransactionsTable({
       const haystack = [
         tx.note,
         tx.category,
+        tx.isAdjustment ? "adjustment" : "",
         typeConfig[tx.type].label,
         walletLabel(tx),
         tx.fromWallet?.name,
@@ -244,13 +248,38 @@ export function TransactionsTable({
                 const Icon = config.icon;
                 const currency = transactionCurrency(tx);
 
+                const showCategoryChip =
+                  Boolean(tx.category) &&
+                  tx.category !== "other" &&
+                  !(tx.type === "income" && tx.category === "income");
+
                 return (
                   <TableRow
                     key={tx.id}
-                    className="border-[var(--color-border)] hover:bg-[var(--color-surface-subtle)]"
+                    tabIndex={onSelectTransaction ? 0 : undefined}
+                    role={onSelectTransaction ? "button" : undefined}
+                    onClick={
+                      onSelectTransaction
+                        ? () => onSelectTransaction(tx)
+                        : undefined
+                    }
+                    onKeyDown={
+                      onSelectTransaction
+                        ? (e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              onSelectTransaction(tx);
+                            }
+                          }
+                        : undefined
+                    }
+                    className={cn(
+                      "border-[var(--color-border)] hover:bg-[var(--color-surface-subtle)]",
+                      onSelectTransaction && "cursor-pointer",
+                    )}
                   >
                     <TableCell className="pl-4 font-data text-xs tabular-nums sm:text-sm">
-                      {new Date(tx.date).toLocaleDateString()}
+                      {parseDateKey(tx.date.slice(0, 10)).toLocaleDateString()}
                     </TableCell>
                     <TableCell>
                       <span
@@ -269,7 +298,18 @@ export function TransactionsTable({
                         <span className="truncate">
                           {tx.note || config.label}
                         </span>
-                        {tx.category && tx.category !== "other" && tx.category !== tx.type && (
+                        {tx.isAdjustment && (
+                          <span
+                            className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium opacity-80"
+                            style={{
+                              background: "var(--color-surface-subtle)",
+                              border: "1px solid var(--color-border)",
+                            }}
+                          >
+                            Adjustment
+                          </span>
+                        )}
+                        {showCategoryChip && (
                           <span
                             className="shrink-0 rounded px-1.5 py-0.5 text-[10px] opacity-70"
                             style={{
@@ -281,7 +321,7 @@ export function TransactionsTable({
                               tx.category.replace(/_/g, " ")}
                           </span>
                         )}
-                        {tx.excludeFromFlex && (
+                        {tx.excludeFromFlex && !tx.isAdjustment && (
                           <span
                             className="shrink-0 rounded px-1.5 py-0.5 text-[10px] opacity-65"
                             style={{

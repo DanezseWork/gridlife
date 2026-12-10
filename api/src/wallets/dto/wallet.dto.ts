@@ -64,3 +64,28 @@ export class UpdateWalletDto {
   @IsString()
   icon?: string;
 }
+
+export class AdjustWalletBalanceDto {
+  @ApiProperty({
+    description: 'Target wallet balance after adjustment (negative for debt)',
+    example: 1500.5,
+  })
+  @IsNumber({ maxDecimalPlaces: 2 })
+  targetBalance: number;
+
+  @ApiPropertyOptional({
+    description: 'Optional note on the adjustment transaction',
+    example: 'Balance adjustment',
+  })
+  @IsOptional()
+  @IsString()
+  note?: string;
+
+  @ApiPropertyOptional({
+    description: 'Optional ISO date (YYYY-MM-DD), defaults to today',
+    example: '2026-06-18',
+  })
+  @IsOptional()
+  @IsString()
+  date?: string;
+}

@@ -48,6 +48,7 @@ All personal preferences live as database rows owned by the single user — edit
 
 Discretionary budget tracking sums `Transaction` rows where:
 - `type = 'expense'`
+- `isAdjustment = false`
 - `excludeFromFlex = false`
 - the transaction was **not** materialized from a `PlannedTransaction` (`PlannedOccurrence` is absent, so recurring bills don't eat into daily discretionary budgets)
 - the transaction's `Category` has `countsTowardBudget = true`
@@ -63,21 +64,23 @@ Period boundaries are computed identically in TypeScript (`api/src/common/budget
 | `"none"` | `[]` | `[]` | Disables discretionary budget targets; SQL read/write functions omit the `flex` summary block. |
 
 Additional finance settings on `UserSettings`:
-- **`budgetTarget`** (`Decimal?`): Optional target spending cap per budget period in `currency`.
+- **`budgetTarget`** (`Decimal?`): Optional target spending cap per budget period in `currency`. Also determines normalized monthly discretionary spending (`monthly × 1`, `semi_monthly × 2`, `biweekly × 26/12`, `weekly × 52/12`) in `GET /finance/summary`, `gridlife.claude_cashflow`, and `GET /planned-transactions/projection?includeEveryday=true` (falling back to the trailing 90-day everyday budget-counting expense average when `budgetPeriod = "none"` or `budgetTarget = null`).
 - **`savingsFloor`** (`Decimal?`): Optional minimum reserve threshold surfaced in periodic financial summaries (`claude_payday`).
-- **`defaultSpendWallet`** (`String?`): Default wallet name used when logging quick expenses without specifying a wallet.
+- **`defaultSpendWallet`** (`String?`): Default wallet name used when logging quick expenses without specifying a wallet, and the default base-currency wallet from which daily-spread discretionary spending is deducted in balance projections.
 - **`0`-amount expenses**: Immediate `expense` transactions permit `amount = 0` so covered/hosted items can still be logged with a note (`income` and `transfer` require `>= 0.01`).
+- **Balance adjustments (`Transaction.isAdjustment`)**: Wallet opening balances (`Initial balance`), credit card `Opening debt`, and reconciliations (`POST /wallets/:id/adjust-balance` or toggling **Balance adjustment** when editing a transaction) set `isAdjustment = true` so wallet balances update without inflating income, expense, cash-flow, or discretionary budget totals.
+- **Expected income (`PlannedTransaction.autoPost`)**: Planned rules support `category` (validated against matching-kind categories) and `autoPost` (`true` default in the schema; the Finance UI defaults `autoPost` to `false` for planned income so paychecks show as **Expected** / **Late** until confirmed on arrival or auto-linked within `±7` days).
 
 ---
 
-### Transaction Categories (`/categories`)
+### Transaction Categories & Income Sources (`/categories`)
 
 Each category belongs to the user (`unique (userId, slug)`):
-- **`name`** & **`slug`**: Display name (e.g. `"Food & Dining"`) and lowercase identifier (`"food"`, auto-generated if omitted).
-- **`kind`**: `"expense"`, `"income"`, or `"both"`.
-- **`countsTowardBudget`** (`Boolean`, default `true`): Set `false` on categories like `"savings"`, `"investment"`, or `"income"` so transfers/allocations logged as expenses don't count against your spending budget.
+- **`name`** & **`slug`**: Display name (e.g. `"Food & Dining"` or `"Paycheck"`) and lowercase identifier (`"food"`, `"paycheck"`, auto-generated if omitted).
+- **`kind`**: `"expense"`, `"income"`, or `"both"`. Categories with `kind` `"income"` (or `"both"`) act directly as **Income sources** — grouped under **Income sources** in **Settings → Categories** and rendered as source chips (with inline **+ New source**) when logging or scheduling income.
+- **`countsTowardBudget`** (`Boolean`, default `true`): Set `false` on categories like `"savings"`, `"investment"`, or income sources so transfers/allocations logged as expenses don't count against your spending budget.
 - **`color`**, **`icon`**, **`sortOrder`**: Badge styling and drag-and-drop order.
-- **`archivedAt`**: Categories referenced by existing transactions cannot be hard-deleted (`400 Bad Request`); archive them instead so historical transactions stay intact while hiding the slug from new-transaction pickers.
+- **`archivedAt`**: Categories referenced by existing `Transaction` or `PlannedTransaction` rows cannot be hard-deleted (`400 Bad Request`); archive them instead so historical transactions and rules stay intact while hiding the slug from new pickers.
 
 ---
 

@@ -6,6 +6,7 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  MaxLength,
   Min,
   ValidateIf,
   ValidateNested,
@@ -38,6 +39,26 @@ export class CreatePlannedTransactionDto {
   @IsOptional()
   @IsString()
   note?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Optional category slug (validated against active user categories with matching kind)',
+    example: 'paycheck',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(48)
+  category?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'When true (default), due occurrences auto-materialize into transactions. When false, occurrences stay Expected/Late until confirmed or skipped.',
+    default: true,
+    example: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  autoPost?: boolean;
 
   @ApiPropertyOptional({
     description: 'Required for expense and transfer',
@@ -152,6 +173,37 @@ export class UpdatePlannedTransactionDto {
   @IsOptional()
   @IsString()
   note?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Category slug (or null to clear back to type fallback), validated against active categories with matching kind',
+    example: 'paycheck',
+    nullable: true,
+  })
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsString()
+  @MaxLength(48)
+  category?: string | null;
+
+  @ApiPropertyOptional({
+    description:
+      'Whether due occurrences auto-post (true) or wait as Expected/Late for confirmation (false)',
+    example: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  autoPost?: boolean;
+
+  @ApiPropertyOptional({ example: 'wallet-uuid' })
+  @IsOptional()
+  @IsString()
+  fromWalletId?: string;
+
+  @ApiPropertyOptional({ example: 'wallet-uuid' })
+  @IsOptional()
+  @IsString()
+  toWalletId?: string;
 
   @ApiPropertyOptional({
     description: 'Set false to deactivate a planned transaction',

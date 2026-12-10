@@ -19,6 +19,7 @@ import {
   CreatePlannedTransactionDto,
   UpdatePlannedTransactionDto,
 } from './dto/planned-transaction.dto';
+import { ReceiveOccurrenceDto } from './dto/occurrence-action.dto';
 import { ProjectionQueryDto } from './dto/projection-query.dto';
 import { PlannedTransactionsService } from './planned-transactions.service';
 
@@ -86,10 +87,16 @@ export class PlannedTransactionsController {
       safeUnit = query.range;
     }
 
+    const includeEveryday =
+      query.includeEveryday === undefined ||
+      query.includeEveryday === 'true' ||
+      query.includeEveryday === '1';
+
     return this.plannedTransactionsService.getProjection(
       user.id,
       safeUnit,
       safeCount,
+      includeEveryday,
     );
   }
 
@@ -118,6 +125,42 @@ export class PlannedTransactionsController {
     @Body() dto: UpdatePlannedTransactionDto,
   ) {
     return this.plannedTransactionsService.update(user.id, id, dto);
+  }
+
+  @Post(':id/occurrences/:dueDate/receive')
+  @ApiOperation({
+    summary: 'Confirm an expected occurrence as received',
+    description:
+      'Idempotently creates the transaction for the occurrence and links PlannedOccurrence.',
+  })
+  @ApiWrappedCreatedResponse('Received occurrence and created transaction')
+  receiveOccurrence(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Param('dueDate') dueDate: string,
+    @Body() dto: ReceiveOccurrenceDto,
+  ) {
+    return this.plannedTransactionsService.receiveOccurrence(
+      user.id,
+      id,
+      dueDate,
+      dto,
+    );
+  }
+
+  @Post(':id/occurrences/:dueDate/skip')
+  @ApiOperation({
+    summary: 'Skip an expected occurrence',
+    description:
+      'Marks the occurrence skipped so it no longer appears as Expected or Late.',
+  })
+  @ApiWrappedCreatedResponse('Skipped occurrence')
+  skipOccurrence(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Param('dueDate') dueDate: string,
+  ) {
+    return this.plannedTransactionsService.skipOccurrence(user.id, id, dueDate);
   }
 
   @Delete(':id')

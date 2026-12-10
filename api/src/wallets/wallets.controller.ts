@@ -14,7 +14,11 @@ import {
 } from '../common/swagger/api-response.helpers';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/types/auth-user';
-import { CreateWalletDto, UpdateWalletDto } from './dto/wallet.dto';
+import {
+  AdjustWalletBalanceDto,
+  CreateWalletDto,
+  UpdateWalletDto,
+} from './dto/wallet.dto';
 import { WalletsService } from './wallets.service';
 
 @ApiTags('wallets')
@@ -52,6 +56,23 @@ export class WalletsController {
     @Body() dto: UpdateWalletDto,
   ) {
     return this.walletsService.update(user.id, id, dto);
+  }
+
+  @Post(':id/adjust-balance')
+  @ApiOperation({
+    summary: 'Adjust wallet balance to a target amount',
+    description:
+      'Creates an isAdjustment=true transaction for the difference so balance reaches targetBalance without counting as income or spending.',
+  })
+  @ApiWrappedCreatedResponse(
+    'Adjusted wallet and created adjustment transaction',
+  )
+  adjustBalance(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: AdjustWalletBalanceDto,
+  ) {
+    return this.walletsService.adjustBalance(user.id, id, dto);
   }
 
   @Delete(':id')

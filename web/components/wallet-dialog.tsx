@@ -1,7 +1,7 @@
 "use client";
 
 import { createElement, useState } from "react";
-import { Trash2 } from "lucide-react";
+import { Scale, Trash2 } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -61,6 +61,10 @@ interface WalletDialogProps {
     },
   ) => Promise<void>;
   onDelete?: (walletId: string) => Promise<void>;
+  onAdjustBalance?: (
+    walletId: string,
+    data: { targetBalance: number; note?: string },
+  ) => Promise<void>;
   defaultColor: string;
 }
 
@@ -79,11 +83,12 @@ export function WalletDialog({
   onCreate,
   onUpdate,
   onDelete,
+  onAdjustBalance,
   defaultColor,
 }: WalletDialogProps) {
   const mode = useThemeStore((state) => state.mode);
   const isEditing = wallet != null;
-  const dialogKey = `${open ? "open" : "closed"}:${wallet?.id ?? "new"}:${defaultColor}`;
+  const dialogKey = `${open ? "open" : "closed"}:${wallet?.id ?? "new"}:${wallet?.balance ?? ""}:${defaultColor}`;
   const buildInitialForm = (): WalletForm =>
     wallet
       ? {
@@ -137,6 +142,47 @@ export function WalletDialog({
 
   const [submitting, setSubmitting] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [adjustState, setAdjustState] = useState<{
+    key: string;
+    open: boolean;
+    targetBalance: string;
+    note: string;
+  }>(() => ({
+    key: dialogKey,
+    open: false,
+    targetBalance: wallet?.balance ?? "0",
+    note: "",
+  }));
+  const [adjusting, setAdjusting] = useState(false);
+
+  const activeAdjust =
+    adjustState.key === dialogKey
+      ? adjustState
+      : {
+          key: dialogKey,
+          open: false,
+          targetBalance: wallet?.balance ?? "0",
+          note: "",
+        };
+
+  async function handleApplyAdjustment() {
+    if (!isEditing || !wallet || !onAdjustBalance || adjusting || submitting) {
+      return;
+    }
+    const parsedTarget = parseFloat(activeAdjust.targetBalance);
+    if (Number.isNaN(parsedTarget)) return;
+
+    setAdjusting(true);
+    try {
+      await onAdjustBalance(wallet.id, {
+        targetBalance: parsedTarget,
+        note: activeAdjust.note.trim() || undefined,
+      });
+      onOpenChange(false);
+    } finally {
+      setAdjusting(false);
+    }
+  }
 
   async function handleSubmit() {
     if (!form.name.trim() || submitting || deleting) return;
@@ -302,7 +348,7 @@ export function WalletDialog({
 
           <Button
             onClick={() => void handleSubmit()}
-            disabled={!form.name.trim() || submitting || deleting}
+            disabled={!form.name.trim() || submitting || deleting || adjusting}
             variant="accent"
             className="w-full min-h-11 sm:min-h-12"
           >
@@ -314,6 +360,137 @@ export function WalletDialog({
                 ? "Save changes"
                 : "Create wallet"}
           </Button>
+
+          {isEditing && wallet && onAdjustBalance && (
+            <div className="space-y-3 border-t border-[var(--color-border)] pt-4">
+              {!activeAdjust.open ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={submitting || deleting || adjusting}
+                  onClick={() =>
+                    setAdjustState({
+                      key: dialogKey,
+                      open: true,
+                      targetBalance: wallet.balance,
+                      note: "",
+                    })
+                  }
+                  className="min-h-10 w-full gap-2 text-xs sm:text-sm"
+                >
+                  <Scale className="h-4 w-4" />
+                  Adjust balance
+                </Button>
+              ) : (
+                <div
+                  className="space-y-3 rounded-xl p-3"
+                  style={{
+                    background: "var(--color-surface-subtle)",
+                    border: "1px solid var(--color-border)",
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium sm:text-sm">
+                      Adjust balance
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setAdjustState({ ...activeAdjust, open: false })
+                      }
+                      className="text-xs opacity-60 hover:opacity-100"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="wallet-target-balance" className="text-xs">
+                      Actual balance ({form.currency})
+                    </Label>
+                    <Input
+                      id="wallet-target-balance"
+                      type="number"
+                      step="0.01"
+                      value={activeAdjust.targetBalance}
+                      onChange={(e) =>
+                        setAdjustState({
+                          ...activeAdjust,
+                          targetBalance: e.target.value,
+                        })
+                      }
+                      className="font-data min-h-10"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="wallet-adjust-note" className="text-xs">
+                      Note (optional)
+                    </Label>
+                    <Input
+                      id="wallet-adjust-note"
+                      value={activeAdjust.note}
+                      onChange={(e) =>
+                        setAdjustState({
+                          ...activeAdjust,
+                          note: e.target.value,
+                        })
+                      }
+                      placeholder="Balance adjustment"
+                      className="min-h-10 text-xs sm:text-sm"
+                    />
+                  </div>
+
+                  {(() => {
+                    const parsed = parseFloat(activeAdjust.targetBalance);
+                    const current = Number(wallet.balance);
+                    const delta = Number.isNaN(parsed)
+                      ? 0
+                      : Math.round((parsed - current) * 100) / 100;
+
+                    return (
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="opacity-65">Adjustment entry</span>
+                        <span
+                          className="font-data font-medium tabular-nums"
+                          style={{
+                            color:
+                              delta > 0
+                                ? "var(--color-income)"
+                                : delta < 0
+                                  ? "var(--color-expense)"
+                                  : undefined,
+                          }}
+                        >
+                          {delta > 0 ? "+" : delta < 0 ? "−" : ""}
+                          {formatMoney(Math.abs(delta), form.currency)}
+                        </span>
+                      </div>
+                    );
+                  })()}
+
+                  <Button
+                    type="button"
+                    variant="accent"
+                    disabled={
+                      adjusting ||
+                      activeAdjust.targetBalance.trim() === "" ||
+                      Number.isNaN(parseFloat(activeAdjust.targetBalance)) ||
+                      Math.round(
+                        (parseFloat(activeAdjust.targetBalance) -
+                          Number(wallet.balance)) *
+                          100,
+                      ) === 0
+                    }
+                    onClick={() => void handleApplyAdjustment()}
+                    className="min-h-10 w-full text-xs sm:text-sm"
+                  >
+                    {adjusting ? "Applying…" : "Apply adjustment"}
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
 
           {isEditing && onDelete && (
             <div className="space-y-2 border-t border-[var(--color-border)] pt-4">

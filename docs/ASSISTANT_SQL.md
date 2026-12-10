@@ -1,6 +1,6 @@
 # Optional SQL Assistant Interface (`gridlife.*`)
 
-Gridlife includes an optional set of **18 PL/pgSQL functions** inside the `gridlife` schema designed for AI assistants (such as Claude via the Supabase MCP server) as well as **any SQL client** (`psql`, TablePlus, DBeaver, or custom scripts).
+Gridlife includes an optional set of **19 PL/pgSQL functions** inside the `gridlife` schema designed for AI assistants (such as Claude via the Supabase MCP server) as well as **any SQL client** (`psql`, TablePlus, DBeaver, or custom scripts).
 
 ---
 
@@ -11,7 +11,7 @@ When an LLM assistant inspects or updates daily state through fine-grained REST 
 Each `gridlife.*` function encapsulates one complete daily or review workflow in **a single SQL call**:
 - Resolves the single owner in `gridlife."User"` and computes `"today"` in `UserSettings.timezone` (`p_date` defaults to local today).
 - Preserves all application invariants (`Task.status` ↔ `completedAt`, one `HabitLog` per `(habitId, completedDate)`, sequential `StudyPhase` unlocking, computed wallet balances, derived XP/level/streak, category/area/check-in field validation).
-- Strips `null` fields (`jsonb_strip_nulls`), rounds currency amounts to 2 decimals, uses 8-character task/session ID prefixes (`id8`), and embeds the updated `flex` spending-budget summary directly inside write responses (omitted when `UserSettings.budgetPeriod = 'none'`).
+- Strips `null` fields (`jsonb_strip_nulls`), omits full UUIDs (using human names/slugs or 8-character task/session ID prefixes `id8`), avoids per-transaction dumps in summary endpoints, uses short `snake_case` keys, rounds currency amounts to 2 decimals as plain numbers, and embeds the updated `flex` spending-budget summary directly inside write responses (omitted when `UserSettings.budgetPeriod = 'none'`). Summary payloads stay under ~600 bytes (`< 1 KB` enforced in e2e tests).
 
 ---
 
@@ -55,7 +55,7 @@ Omit `--read-only` from `args`. Instruct your assistant to call **`SELECT gridli
 
 ## Discovery First: `gridlife.claude_config()`
 
-Always call `gridlife.claude_config()` first so your client or assistant knows the deployment's configured currency, timezone, budget period, active category/area slugs, check-in field keys/types, and wallets.
+Always call `gridlife.claude_config()` first so your client or assistant knows the deployment's configured currency, timezone, budget period, active category/area slugs, income sources (`kind` `"income"` or `"both"`), active planned income rules (`expected_income`), check-in field keys/types, and wallets.
 
 ```sql
 SELECT gridlife.claude_config();
@@ -76,7 +76,16 @@ SELECT gridlife.claude_config();
   "categories": [
     {"slug": "food", "name": "Food & Dining", "kind": "expense", "counts_toward_budget": true},
     {"slug": "savings", "name": "Savings", "kind": "both", "counts_toward_budget": false},
-    {"slug": "income", "name": "Income", "kind": "income", "counts_toward_budget": false}
+    {"slug": "income", "name": "Income", "kind": "income", "counts_toward_budget": false},
+    {"slug": "paycheck", "name": "Paycheck", "kind": "income", "counts_toward_budget": false}
+  ],
+  "income_sources": [
+    {"slug": "savings", "name": "Savings"},
+    {"slug": "income", "name": "Income"},
+    {"slug": "paycheck", "name": "Paycheck"}
+  ],
+  "expected_income": [
+    {"note": "Bi-weekly paycheck", "category": "paycheck", "amount": 2200, "schedule": "weekly Fri", "wallet": "Checking", "auto_post": false}
   ],
   "areas": [
     {"slug": "work", "name": "Work"},
@@ -143,7 +152,7 @@ SELECT gridlife.claude_today();
 ```
 
 ### `gridlife.claude_flex(p_date date default null)`
-Computes discretionary spending for the current and previous budget periods (`monthly | semi_monthly | biweekly | weekly`), excluding planned bill occurrences, `excludeFromFlex = true` transactions, and categories with `countsTowardBudget = false`. Returns `NULL` when `budgetPeriod = 'none'`.
+Computes discretionary spending for the current and previous budget periods (`monthly | semi_monthly | biweekly | weekly`), excluding planned bill occurrences, `excludeFromFlex = true` transactions, balance adjustments (`isAdjustment = true`), and categories with `countsTowardBudget = false`. Returns `NULL` when `budgetPeriod = 'none'`.
 
 ```sql
 SELECT gridlife.claude_flex();
@@ -163,7 +172,7 @@ SELECT gridlife.claude_flex();
 ```
 
 ### `gridlife.claude_payday(p_date date default null)`
-Periodic financial and open-loop review: previous budget period summary, 14-day study count + latest finished study session title, overdue tasks, upcoming 14-day planned bills, computed wallet balances, and `savings_floor`. On the last calendar day of a month, also includes `month_spend_by_category` and `next_month_bills_total`.
+Periodic financial and open-loop review: previous budget period summary, 14-day study count + latest finished study session title, overdue tasks, upcoming 14-day planned bills, computed wallet balances, and `savings_floor`. On the last calendar day of a month, also includes `month_spend_by_category` (excluding `isAdjustment = true`) and `next_month_bills_total`.
 
 ```sql
 SELECT gridlife.claude_payday('2026-06-30');
@@ -187,6 +196,38 @@ SELECT gridlife.claude_payday('2026-06-30');
   "savings_floor": 10000,
   "month_spend_by_category": {"housing": 1200, "food": 420, "bills": 130},
   "next_month_bills_total": 1330
+}
+```
+
+### `gridlife.claude_cashflow(p_date date default null)`
+Compact monthly cash-flow summary matching `GET /finance/summary` for the calendar month containing `p_date` (default: local today in `UserSettings.timezone`):
+- **`balance` & `mtd`**: Base-currency (`UserSettings.currency`) computed wallet balance, month-to-date received income (total and `by_source`, excluding `isAdjustment = true` and transfers), remaining `expected` income this month (unreceived, unskipped `autoPost = false` occurrences plus future `autoPost = true` occurrences), `spent` split into `planned` (linked to a `PlannedOccurrence`) and `everyday` (excluding adjustments), and month-to-date `net`.
+- **`per_month` & `projected`**: Normalized monthly `income` and `bills` from active rules (`weekly × 52/12`, `monthly × days`, `yearly × days/12`), `discretionary` (`budgetTarget × periods/month`, falling back when `budgetPeriod = 'none'` or `budgetTarget IS NULL` to the trailing 90-day everyday budget-counting spend divided by `3`), `net`, `savings_rate` (`net / income`, omitted when `income = 0`), and projected base-currency balances at 3, 6, and 12 months (`balance + k * per_month.net`).
+- **`other_currencies`**: Non-base currencies are listed separately (omitted when empty) and never mixed into base-currency numbers without FX.
+
+```sql
+SELECT gridlife.claude_cashflow();
+```
+```json
+{
+  "month": "2026-06",
+  "currency": "USD",
+  "balance": 9420,
+  "mtd": {
+    "received": 3000,
+    "by_source": {"paycheck": 2400, "freelance": 600},
+    "expected": 2400,
+    "spent": {"planned": 1200, "everyday": 180, "total": 1380},
+    "net": 1620
+  },
+  "per_month": {
+    "income": 4800,
+    "bills": 1200,
+    "discretionary": 1500,
+    "net": 2100,
+    "savings_rate": 0.44
+  },
+  "projected": {"m3": 15720, "m6": 22020, "m12": 34620}
 }
 ```
 
@@ -306,17 +347,23 @@ SELECT gridlife.log_spend('[{"amount": 15, "note": "Lunch", "category": "food"},
 }
 ```
 
-### `gridlife.log_income(amount numeric, wallet text, note text default null, p_date date default null)`
+### `gridlife.log_income(amount numeric, wallet text, note text default null, p_date date default null, category text default null)`
+Logs an income transaction into `wallet`. Existing 2-, 3-, and 4-argument calls continue to work unchanged via a single 5-parameter overload:
+- Resolves `category` against active `gridlife."Category"` rows with `kind IN ('income', 'both')`, defaulting to `'income'` when omitted.
+- **Expected-income auto-link (`±7` days)**: When an unreceived, unskipped occurrence of an active `autoPost = false` income rule with the same category (`COALESCE(rule.category, 'income')`) and destination wallet is due within `±7` days inclusive of `p_date`, links the earliest matching occurrence (`dueDate ASC, createdAt ASC, id ASC`) in `PlannedOccurrence` and includes `"received": {"note", "due"}` in the response. Kept in parity with `PlannedTransactionsService.autoLinkExpectedIncome` in NestJS.
+
 ```sql
-SELECT gridlife.log_income(2400, 'Checking', 'Paycheck');
+SELECT gridlife.log_income(2400, 'Checking', 'Delayed Friday pay', '2026-06-15', 'paycheck');
 ```
 ```json
 {
   "date": "2026-06-15",
   "type": "income",
+  "category": "paycheck",
   "amount": 2400,
   "wallet": "Checking",
   "balance": 4850,
+  "received": {"note": "Bi-weekly paycheck", "due": "2026-06-12"},
   "flex": {"period": "monthly", "start": "2026-06-01", "end": "2026-06-30", "target": 1500, "spent": 435, "left": 1065, "days_left": 16, "per_day_left": 66.56, "prev": {"start": "2026-05-01", "end": "2026-05-31", "spent": 1390, "target": 1500}}
 }
 ```
