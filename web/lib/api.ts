@@ -71,39 +71,80 @@ async function request<T>(
   return json.data;
 }
 
-export const TRANSACTION_CATEGORIES = [
-  "food",
-  "transport",
-  "relationship",
-  "church",
-  "personal",
-  "treat",
-  "care",
-  "bills",
-  "savings",
-  "investment",
-  "income",
-  "other",
-] as const;
-
-export type TransactionCategory = (typeof TRANSACTION_CATEGORIES)[number];
-
 export const TASK_STATUSES = ["todo", "doing", "done", "dropped"] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 
 export const TASK_KINDS = ["task", "decision", "waiting"] as const;
 export type TaskKind = (typeof TASK_KINDS)[number];
 
-export const TASK_AREAS = [
-  "church",
-  "career",
-  "money",
-  "relationship",
-  "personal",
+export const CATEGORY_KINDS = ["expense", "income", "both"] as const;
+export type CategoryKind = (typeof CATEGORY_KINDS)[number];
+
+export interface Category {
+  id: string;
+  userId: string;
+  slug: string;
+  name: string;
+  kind: CategoryKind;
+  color: string;
+  icon: string;
+  sortOrder: number;
+  countsTowardBudget: boolean;
+  archivedAt: string | null;
+  createdAt: string;
+}
+
+export interface Area {
+  id: string;
+  userId: string;
+  slug: string;
+  name: string;
+  color: string;
+  sortOrder: number;
+  archivedAt: string | null;
+  createdAt: string;
+}
+
+export const CHECKIN_FIELD_TYPES = [
+  "integer",
+  "decimal",
+  "duration",
+  "boolean",
+  "text",
+  "rating",
 ] as const;
-export type TaskArea = (typeof TASK_AREAS)[number];
+export type CheckinFieldType = (typeof CHECKIN_FIELD_TYPES)[number];
+
+export interface CheckinField {
+  id: string;
+  userId: string;
+  key: string;
+  label: string;
+  type: CheckinFieldType;
+  unit: string | null;
+  min: number | null;
+  max: number | null;
+  placeholder: string | null;
+  group: string | null;
+  sortOrder: number;
+  archivedAt: string | null;
+  createdAt: string;
+}
+
+export const BUDGET_PERIODS = [
+  "monthly",
+  "semi_monthly",
+  "biweekly",
+  "weekly",
+  "none",
+] as const;
+export type BudgetPeriod = (typeof BUDGET_PERIODS)[number];
 
 export type PaydayMarker = number | "last";
+export type PeriodAnchors =
+  | PaydayMarker[]
+  | { anchor: string }
+  | { weekStart: number };
 
 export interface UserSettings {
   id: string;
@@ -112,6 +153,11 @@ export interface UserSettings {
   accentColor: string;
   currency: string;
   timezone: string;
+  budgetPeriod: BudgetPeriod;
+  periodAnchors: PeriodAnchors;
+  budgetTarget: string | null;
+  floorDayLabel: string;
+  onboardedAt: string | null;
   flexTargetPerHalf: string | null;
   paydays: PaydayMarker[];
   savingsFloor: string | null;
@@ -183,7 +229,7 @@ export interface Task {
   date: string;
   status: TaskStatus;
   kind: TaskKind;
-  area: TaskArea | null;
+  area: string | null;
   completed: boolean;
   sortOrder: number;
   habitId: string | null;
@@ -196,13 +242,15 @@ export interface Task {
 export interface DailyCheckin {
   id: string;
   date: string;
-  bibleRecapDay: number | null;
-  runKm: string | null;
-  runSeconds: number | null;
-  studySession: string | null;
+  values: Record<string, unknown>;
+  noSpend: boolean;
   floorDay: boolean;
-  phoneOut: boolean;
   notes: string | null;
+  bibleRecapDay?: number | null;
+  runKm?: string | null;
+  runSeconds?: number | null;
+  studySession?: string | null;
+  phoneOut?: boolean;
 }
 
 export interface DailyCheckinResponse {
@@ -244,7 +292,7 @@ export interface Transaction {
   toWalletId: string | null;
   amount: string;
   type: "income" | "expense" | "transfer";
-  category: TransactionCategory;
+  category: string;
   excludeFromFlex: boolean;
   note: string | null;
   date: string;
@@ -556,6 +604,13 @@ export interface StudyDeckSummary {
   title: string;
   planId: string | null;
   planTitle: string | null;
+  completionHabitId: string | null;
+  completionHabit: {
+    id: string;
+    name: string;
+    color: string;
+    icon: string;
+  } | null;
   newPerDay: number;
   createdAt: string;
   totalCards: number;
@@ -668,12 +723,20 @@ export interface StudyReviewCardResponse {
   card: StudyCardItem;
   requeueCard: StudyCardItem | null;
   deckDoneForToday: boolean;
+  completionHabitCompleted?: string | null;
   ankiHabitCompleted: string | null;
   progression: StudyProgression;
 }
 
 export const apiPaths = {
+  setupStatus: "/setup/status",
   me: "/me",
+  categories: "/categories",
+  allCategories: "/categories?includeArchived=true",
+  areas: "/areas",
+  allAreas: "/areas?includeArchived=true",
+  checkinFields: "/checkins/fields",
+  allCheckinFields: "/checkins/fields?includeArchived=true",
   habits: "/habits",
   tasks: (date: string) => `/tasks?date=${encodeURIComponent(date)}`,
   overdueTasks: "/tasks/overdue",
@@ -689,6 +752,20 @@ export const apiPaths = {
 } as const;
 
 export const api = {
+  getSetupStatus: () =>
+    request<{ needsSetup: boolean }>(apiPaths.setupStatus),
+
+  completeSetup: (data: {
+    setupToken: string;
+    email: string;
+    password: string;
+    name?: string;
+  }) =>
+    request<{ token: string }>("/setup", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
   login: (email: string, password: string) =>
     request<{ token: string }>("/auth/login", {
       method: "POST",
@@ -696,6 +773,128 @@ export const api = {
     }),
 
   getMe: () => request<User>(apiPaths.me),
+
+  getCategories: (includeArchived = false) =>
+    request<Category[]>(
+      includeArchived ? apiPaths.allCategories : apiPaths.categories,
+    ),
+
+  createCategory: (data: {
+    name: string;
+    slug?: string;
+    kind?: CategoryKind;
+    color?: string;
+    icon?: string;
+    countsTowardBudget?: boolean;
+  }) =>
+    request<Category>("/categories", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  updateCategory: (
+    categoryId: string,
+    data: {
+      name?: string;
+      kind?: CategoryKind;
+      color?: string;
+      icon?: string;
+      countsTowardBudget?: boolean;
+      archived?: boolean;
+    },
+  ) =>
+    request<Category>(`/categories/${categoryId}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
+
+  reorderCategories: (categoryIds: string[]) =>
+    request<Category[]>("/categories/reorder", {
+      method: "POST",
+      body: JSON.stringify({ categoryIds }),
+    }),
+
+  deleteCategory: (categoryId: string) =>
+    request<{ deleted: boolean; id: string }>(`/categories/${categoryId}`, {
+      method: "DELETE",
+    }),
+
+  getAreas: (includeArchived = false) =>
+    request<Area[]>(includeArchived ? apiPaths.allAreas : apiPaths.areas),
+
+  createArea: (data: { name: string; slug?: string; color?: string }) =>
+    request<Area>("/areas", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  updateArea: (
+    areaId: string,
+    data: { name?: string; color?: string; archived?: boolean },
+  ) =>
+    request<Area>(`/areas/${areaId}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
+
+  reorderAreas: (areaIds: string[]) =>
+    request<Area[]>("/areas/reorder", {
+      method: "POST",
+      body: JSON.stringify({ areaIds }),
+    }),
+
+  deleteArea: (areaId: string) =>
+    request<{ deleted: boolean; id: string }>(`/areas/${areaId}`, {
+      method: "DELETE",
+    }),
+
+  getCheckinFields: (includeArchived = false) =>
+    request<CheckinField[]>(
+      includeArchived ? apiPaths.allCheckinFields : apiPaths.checkinFields,
+    ),
+
+  createCheckinField: (data: {
+    label: string;
+    key?: string;
+    type: CheckinFieldType;
+    unit?: string | null;
+    min?: number | null;
+    max?: number | null;
+    placeholder?: string | null;
+    group?: string | null;
+  }) =>
+    request<CheckinField>("/checkins/fields", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  updateCheckinField: (
+    fieldId: string,
+    data: {
+      label?: string;
+      unit?: string | null;
+      min?: number | null;
+      max?: number | null;
+      placeholder?: string | null;
+      group?: string | null;
+      archived?: boolean;
+    },
+  ) =>
+    request<CheckinField>(`/checkins/fields/${fieldId}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
+
+  reorderCheckinFields: (fieldIds: string[]) =>
+    request<CheckinField[]>("/checkins/fields/reorder", {
+      method: "POST",
+      body: JSON.stringify({ fieldIds }),
+    }),
+
+  deleteCheckinField: (fieldId: string) =>
+    request<{ deleted: boolean; id: string }>(`/checkins/fields/${fieldId}`, {
+      method: "DELETE",
+    }),
 
   getHabits: () => request<Habit[]>(apiPaths.habits),
 
@@ -784,7 +983,7 @@ export const api = {
     details?: string;
     date: string;
     kind?: TaskKind;
-    area?: TaskArea | null;
+    area?: string | null;
   }) =>
     request<Task>("/tasks", {
       method: "POST",
@@ -809,7 +1008,7 @@ export const api = {
       details?: string;
       status?: TaskStatus;
       kind?: TaskKind;
-      area?: TaskArea | null;
+      area?: string | null;
       dropReason?: string;
     },
   ) =>
@@ -872,12 +1071,9 @@ export const api = {
   saveCheckin: (
     date: string,
     data: {
-      bibleRecapDay?: number | null;
-      runKm?: number | null;
-      runSeconds?: number | null;
-      studySession?: string | null;
+      values?: Record<string, unknown>;
+      noSpend?: boolean;
       floorDay?: boolean;
-      phoneOut?: boolean;
       notes?: string | null;
     },
   ) =>
@@ -925,7 +1121,7 @@ export const api = {
     type: "income" | "expense" | "transfer";
     amount: number;
     date: string;
-    category?: TransactionCategory;
+    category?: string;
     excludeFromFlex?: boolean;
     note?: string;
     fromWalletId?: string;
@@ -992,10 +1188,16 @@ export const api = {
     }),
 
   updateSettings: (data: {
+    name?: string | null;
     baseColor?: string;
     accentColor?: string;
     currency?: string;
     timezone?: string;
+    budgetPeriod?: BudgetPeriod;
+    periodAnchors?: PeriodAnchors;
+    budgetTarget?: number | null;
+    floorDayLabel?: string;
+    completeOnboarding?: boolean;
     flexTargetPerHalf?: number | null;
     paydays?: PaydayMarker[];
     savingsFloor?: number | null;
@@ -1304,6 +1506,7 @@ export const api = {
   createStudyDeck: (data: {
     title: string;
     planId?: string | null;
+    completionHabitId?: string | null;
     newPerDay?: number;
   }) =>
     request<StudyDeckSummary>("/study/decks", {
@@ -1316,6 +1519,7 @@ export const api = {
     data: {
       title?: string;
       planId?: string | null;
+      completionHabitId?: string | null;
       newPerDay?: number;
     },
   ) =>

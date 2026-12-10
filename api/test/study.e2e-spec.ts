@@ -8,6 +8,7 @@ import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
 import { addDaysToDateKey, parseDateKey } from '../src/common/date.utils';
+import { DEFAULT_AREAS, DEFAULT_CATEGORIES } from '../src/common/defaults';
 import { PrismaService } from '../src/prisma.service';
 import { dateKeyInTimezone } from '../src/study/study-timezone.utils';
 
@@ -20,6 +21,7 @@ describe('Study Feature & Claude Study SQL Interface (e2e)', () => {
   let prisma: PrismaService;
   let token: string;
   let userId: string;
+  let loginIpCounter = 0;
 
   async function callSqlJson<T = Record<string, unknown>>(
     sql: string,
@@ -29,7 +31,7 @@ describe('Study Feature & Claude Study SQL Interface (e2e)', () => {
     return rows[0].result as T;
   }
 
-  async function resetTestUser(timezone = 'Asia/Manila') {
+  async function resetTestUser(timezone = 'Europe/Berlin') {
     await prisma.reviewLog.deleteMany();
     await prisma.card.deleteMany();
     await prisma.deck.deleteMany();
@@ -40,6 +42,9 @@ describe('Study Feature & Claude Study SQL Interface (e2e)', () => {
     await prisma.studyPhase.deleteMany();
     await prisma.studyPlan.deleteMany();
     await prisma.dailyCheckin.deleteMany();
+    await prisma.checkinField.deleteMany();
+    await prisma.category.deleteMany();
+    await prisma.area.deleteMany();
     await prisma.subtask.deleteMany();
     await prisma.task.deleteMany();
     await prisma.plannedOccurrence.deleteMany();
@@ -60,16 +65,24 @@ describe('Study Feature & Claude Study SQL Interface (e2e)', () => {
         name: 'Study Owner',
         settings: {
           create: {
-            currency: 'PHP',
+            currency: 'USD',
             timezone,
-            flexTargetPerHalf: 5000,
-            paydays: [15, 'last'],
+            budgetPeriod: 'monthly',
+            periodAnchors: [1],
+            budgetTarget: 1500,
             defaultSpendWallet: 'Cash',
+            onboardedAt: new Date(),
           },
+        },
+        categories: {
+          create: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
+        },
+        areas: {
+          create: DEFAULT_AREAS.map((a) => ({ ...a })),
         },
         wallets: {
           create: [
-            { name: 'Cash', currency: 'PHP', color: '#00ffff', icon: 'wallet' },
+            { name: 'Cash', currency: 'USD', color: '#00ffff', icon: 'wallet' },
           ],
         },
       },
@@ -77,8 +90,10 @@ describe('Study Feature & Claude Study SQL Interface (e2e)', () => {
 
     userId = user.id;
 
+    loginIpCounter += 1;
     const loginRes = await request(app.getHttpServer())
       .post('/auth/login')
+      .set('x-forwarded-for', `10.20.0.${loginIpCounter}`)
       .send({ email: 'study-test@example.com', password: 'test-password' })
       .expect(201);
 
@@ -106,24 +121,28 @@ describe('Study Feature & Claude Study SQL Interface (e2e)', () => {
     await app.close();
   });
 
-  it('schedules cards with ts-fsrs through the API, respects daily new-card limit (reviews first), and marks Anki habit done when deck finishes', async () => {
-    await resetTestUser('Asia/Manila');
-    const todayKey = dateKeyInTimezone(new Date(), 'Asia/Manila');
+  it('schedules cards with ts-fsrs through the API, respects daily new-card limit (reviews first), and marks completionHabitId done when deck finishes', async () => {
+    await resetTestUser('Europe/Berlin');
+    const todayKey = dateKeyInTimezone(new Date(), 'Europe/Berlin');
 
-    const ankiHabit = await prisma.habit.create({
+    const reviewHabit = await prisma.habit.create({
       data: {
         userId,
-        name: 'anki',
+        name: 'Daily Flashcards',
         targetCount: 1,
         frequency: 'daily',
       },
     });
 
-    // Create a deck with newPerDay = 2
+    // Create a deck with newPerDay = 2 and completionHabitId
     const deckRes = await request(app.getHttpServer())
       .post('/study/decks')
       .set('Authorization', `Bearer ${token}`)
-      .send({ title: 'Distributed Systems', newPerDay: 2 })
+      .send({
+        title: 'Distributed Systems',
+        newPerDay: 2,
+        completionHabitId: reviewHabit.id,
+      })
       .expect(201);
     const deckId = (deckRes.body as { data: { id: string } }).data.id;
 
@@ -240,18 +259,18 @@ describe('Study Feature & Claude Study SQL Interface (e2e)', () => {
       beforeReview + 86_400_000,
     );
     expect(finalData.deckDoneForToday).toBe(true);
-    expect(finalData.ankiHabitCompleted).toBe('anki');
+    expect(finalData.ankiHabitCompleted).toBe('Daily Flashcards');
 
-    // Verify the Anki habit log was created for today
-    const ankiLog = await prisma.habitLog.findUnique({
+    // Verify the linked completion habit log was created for today
+    const habitLog = await prisma.habitLog.findUnique({
       where: {
         habitId_completedDate: {
-          habitId: ankiHabit.id,
+          habitId: reviewHabit.id,
           completedDate: parseDateKey(todayKey),
         },
       },
     });
-    expect(ankiLog?.count).toBe(1);
+    expect(habitLog?.count).toBe(1);
 
     // Attempting to review the 3rd new card today is blocked by newPerDay = 2
     await request(app.getHttpServer())
@@ -262,8 +281,8 @@ describe('Study Feature & Claude Study SQL Interface (e2e)', () => {
   });
 
   it('enforces sequential phase unlocking with boss checkpoints and marks linkedHabitId done on session completion', async () => {
-    await resetTestUser('Asia/Manila');
-    const todayKey = dateKeyInTimezone(new Date(), 'Asia/Manila');
+    await resetTestUser('America/New_York');
+    const todayKey = dateKeyInTimezone(new Date(), 'America/New_York');
 
     const studyHabit = await prisma.habit.create({
       data: {
@@ -496,8 +515,8 @@ describe('Study Feature & Claude Study SQL Interface (e2e)', () => {
   });
 
   it('imports Anki txt with tags via API and supports add_cards, add_sessions, complete_session, claude_study, and claude_today in SQL', async () => {
-    await resetTestUser('Asia/Manila');
-    const todayKey = dateKeyInTimezone(new Date(), 'Asia/Manila');
+    await resetTestUser('Asia/Tokyo');
+    const todayKey = dateKeyInTimezone(new Date(), 'Asia/Tokyo');
 
     const linkedHabit = await prisma.habit.create({
       data: {
@@ -840,8 +859,8 @@ describe('Study Feature & Claude Study SQL Interface (e2e)', () => {
   });
 
   it('runs the full session runner flow (start, resume idempotency, save stepState, warm-up interleaving, finish +25 XP with deliverable, habit hook, and check-in display)', async () => {
-    await resetTestUser('Asia/Manila');
-    const todayKey = dateKeyInTimezone(new Date(), 'Asia/Manila');
+    await resetTestUser('Europe/Berlin');
+    const todayKey = dateKeyInTimezone(new Date(), 'Europe/Berlin');
 
     const habit = await prisma.habit.create({
       data: {

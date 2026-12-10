@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -10,9 +10,11 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  TASK_AREAS,
+  api,
+  apiPaths,
+  peekCached,
   TASK_KINDS,
-  type TaskArea,
+  type Area,
   type TaskKind,
   type TaskStatus,
 } from "@/lib/api";
@@ -23,7 +25,7 @@ export interface EditTaskForm {
   details: string;
   status: TaskStatus;
   kind: TaskKind;
-  area: TaskArea | null;
+  area: string | null;
   dropReason?: string;
 }
 
@@ -34,7 +36,7 @@ interface EditTaskDialogProps {
   initialDetails: string;
   initialStatus?: TaskStatus;
   initialKind?: TaskKind;
-  initialArea?: TaskArea | null;
+  initialArea?: string | null;
   onSave: (form: EditTaskForm) => Promise<void>;
 }
 
@@ -55,10 +57,26 @@ function EditTaskFormBody({
     initialStatus === "doing" ? "doing" : "todo",
   );
   const [kind, setKind] = useState<TaskKind>(initialKind);
-  const [area, setArea] = useState<TaskArea | null>(initialArea);
+  const [area, setArea] = useState<string | null>(initialArea);
+  const [areas, setAreas] = useState<Area[]>(
+    () => peekCached<Area[]>(apiPaths.areas) ?? [],
+  );
   const [dropping, setDropping] = useState(false);
   const [dropReason, setDropReason] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .getAreas()
+      .then((list) => {
+        if (active) setAreas(list);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -80,6 +98,9 @@ function EditTaskFormBody({
       setSubmitting(false);
     }
   }
+
+  const hasInitialArchived =
+    initialArea && !areas.some((a) => a.slug === initialArea);
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
@@ -141,38 +162,54 @@ function EditTaskFormBody({
         </div>
       </div>
 
-      <div className="space-y-2">
-        <Label>Area</Label>
-        <div className="flex flex-wrap gap-1.5">
-          <button
-            type="button"
-            onClick={() => setArea(null)}
-            className={cn(
-              "min-h-8 rounded-lg border px-2.5 py-1 text-xs transition-colors",
-              area === null
-                ? "chip-active"
-                : "border-[var(--color-border)] opacity-70 hover:opacity-100",
-            )}
-          >
-            None
-          </button>
-          {TASK_AREAS.map((option) => (
+      {(areas.length > 0 || hasInitialArchived) && (
+        <div className="space-y-2">
+          <Label>Area</Label>
+          <div className="flex flex-wrap gap-1.5">
             <button
-              key={option}
               type="button"
-              onClick={() => setArea(option)}
+              onClick={() => setArea(null)}
               className={cn(
-                "min-h-8 rounded-lg border px-2.5 py-1 text-xs capitalize transition-colors",
-                area === option
+                "min-h-8 rounded-lg border px-2.5 py-1 text-xs transition-colors",
+                area === null
                   ? "chip-active"
                   : "border-[var(--color-border)] opacity-70 hover:opacity-100",
               )}
             >
-              {option}
+              None
             </button>
-          ))}
+            {areas.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setArea(item.slug)}
+                className={cn(
+                  "min-h-8 rounded-lg border px-2.5 py-1 text-xs transition-colors",
+                  area === item.slug
+                    ? "chip-active"
+                    : "border-[var(--color-border)] opacity-70 hover:opacity-100",
+                )}
+              >
+                {item.name}
+              </button>
+            ))}
+            {hasInitialArchived && initialArea && (
+              <button
+                type="button"
+                onClick={() => setArea(initialArea)}
+                className={cn(
+                  "min-h-8 rounded-lg border px-2.5 py-1 text-xs capitalize transition-colors",
+                  area === initialArea
+                    ? "chip-active"
+                    : "border-[var(--color-border)] opacity-70 hover:opacity-100",
+                )}
+              >
+                {initialArea.replace(/_/g, " ")} (archived)
+              </button>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="space-y-2">
         <Label htmlFor="edit-task-details">Details (optional)</Label>
@@ -184,7 +221,10 @@ function EditTaskFormBody({
         />
       </div>
 
-      <div className="space-y-2 border-t pt-3" style={{ borderColor: "var(--color-border)" }}>
+      <div
+        className="space-y-2 border-t pt-3"
+        style={{ borderColor: "var(--color-border)" }}
+      >
         <button
           type="button"
           onClick={() => setDropping((v) => !v)}
@@ -209,14 +249,12 @@ function EditTaskFormBody({
 
       <button
         type="submit"
-        disabled={!title.trim() || (dropping && !dropReason.trim()) || submitting}
+        disabled={
+          !title.trim() || (dropping && !dropReason.trim()) || submitting
+        }
         className="btn-accent w-full rounded-lg py-2.5 text-sm font-medium disabled:opacity-40"
       >
-        {submitting
-          ? "Saving…"
-          : dropping
-            ? "Drop task"
-            : "Save changes"}
+        {submitting ? "Saving…" : dropping ? "Drop task" : "Save changes"}
       </button>
     </form>
   );

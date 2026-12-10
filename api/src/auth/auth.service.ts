@@ -11,10 +11,21 @@ export class AuthService {
     private readonly jwtService: JwtService,
   ) {}
 
-  async login(dto: LoginDto) {
-    const user = await this.prisma.user.findUnique({
-      where: { email: dto.email },
+  signToken(userId: string, email: string): string {
+    return this.jwtService.sign({
+      sub: userId,
+      email,
     });
+  }
+
+  async login(dto: LoginDto) {
+    const user =
+      (await this.prisma.user.findUnique({
+        where: { email: dto.email.trim().toLowerCase() },
+      })) ??
+      (await this.prisma.user.findUnique({
+        where: { email: dto.email },
+      }));
 
     if (!user) {
       throw new UnauthorizedException('Invalid credentials');
@@ -25,11 +36,6 @@ export class AuthService {
       throw new UnauthorizedException('Invalid credentials');
     }
 
-    const token = this.jwtService.sign({
-      sub: user.id,
-      email: user.email,
-    });
-
-    return { token };
+    return { token: this.signToken(user.id, user.email) };
   }
 }

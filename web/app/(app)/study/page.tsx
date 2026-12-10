@@ -215,6 +215,7 @@ export default function StudyPage() {
   async function handleSaveDeck(data: {
     title: string;
     planId: string | null;
+    completionHabitId: string | null;
     newPerDay: number;
   }) {
     if (editingDeck) {
@@ -947,6 +948,7 @@ export default function StudyPage() {
         }}
         deck={editingDeck}
         plans={overview?.plans ?? []}
+        habits={habits}
         defaultPlanId={deckDefaultPlanId}
         onSave={handleSaveDeck}
         onDelete={handleDeleteDeck}

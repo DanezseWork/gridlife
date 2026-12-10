@@ -2,42 +2,77 @@
 
 Compact single-call JSONB functions for daily flows over the Supabase SQL connector.
 - `p_date` defaults to today in `UserSettings.timezone`. Null fields are omitted; money is rounded to 2 decimals; task IDs are 8-char prefixes (`id8`).
-- Write functions include the updated `flex` block so no follow-up read is needed.
-- Categories: `food | transport | relationship | church | personal | treat | care | bills | savings | investment | income | other`.
-- Task `status`: `todo | doing | done | dropped` · `kind`: `task | decision | waiting` · `area`: `church | career | money | relationship | personal`.
+- Write functions include the updated `flex` block so no follow-up read is needed (omitted when `UserSettings.budgetPeriod = 'none'`).
+- Categories, task areas, and check-in fields are **per-user data** (`gridlife."Category"`, `gridlife."Area"`, `gridlife."CheckinField"`). Call `gridlife.claude_config()` once to discover a deployment's active slugs, check-in field keys/types, budget period, and wallets.
+- Task `status`: `todo | doing | done | dropped` · `kind`: `task | decision | waiting` · `area`: validated against active `gridlife."Area"` slugs.
 - Study session `kind`: `build | rebuild | explain | checkpoint`.
 
 ## Read functions
 
+### `gridlife.claude_config()`
+One-call snapshot of the user's settings, non-archived categories, task areas, check-in fields, and wallets.
+```sql
+SELECT gridlife.claude_config();
+```
+```json
+{
+  "settings": {
+    "currency": "USD",
+    "timezone": "Europe/Berlin",
+    "budget_period": "monthly",
+    "period_anchors": [1],
+    "budget_target": 1500,
+    "savings_floor": 10000,
+    "study_sessions_per_week": 3,
+    "default_spend_wallet": "Checking",
+    "floor_day_label": "Rest day"
+  },
+  "categories": [
+    {"slug": "food", "name": "Food & Dining", "kind": "expense", "counts_toward_budget": true},
+    {"slug": "savings", "name": "Savings", "kind": "expense", "counts_toward_budget": true},
+    {"slug": "income", "name": "Income", "kind": "income", "counts_toward_budget": false}
+  ],
+  "areas": [{"slug": "work", "name": "Work"}, {"slug": "health", "name": "Health"}],
+  "checkin_fields": [
+    {"key": "run_km", "label": "Run distance", "type": "decimal", "unit": "km", "min": 0, "group": "run"},
+    {"key": "run_seconds", "label": "Run time", "type": "duration", "min": 0, "group": "run"},
+    {"key": "reading_pages", "label": "Reading", "type": "integer", "unit": "pages", "min": 0}
+  ],
+  "wallets": [{"name": "Checking", "currency": "USD"}, {"name": "Cash", "currency": "USD"}]
+}
+```
+
 ### `gridlife.claude_today(p_date date default null)`
-Includes a compact `study` block (`cards_due` = due reviews + remaining daily new cards across all decks; `next_session` = next unlocked session title) whenever study plans or decks exist.
+Includes `checkin` (`{values, floor_day, no_spend, notes, spending_logged}`), a compact `study` block (`cards_due` = due reviews + remaining daily new cards across all decks; `next_session` = next unlocked session title) whenever study plans or decks exist, and `flex` (omitted when `budgetPeriod = 'none'`).
 ```sql
 SELECT gridlife.claude_today();
 ```
 ```json
 {
   "date": "2026-06-16",
-  "habits": [{"name": "Morning study", "done": true}, {"name": "Anki", "done": false, "count": 1, "target": 2}],
+  "habits": [{"name": "Morning study", "done": true}, {"name": "Review flashcards", "done": false, "count": 1, "target": 2}],
   "tasks": [
-    {"id8": "a1b2c3d4", "title": "Send form", "due": "2026-06-14", "status": "todo", "kind": "waiting", "area": "career", "overdue": true},
+    {"id8": "a1b2c3d4", "title": "Send form", "due": "2026-06-14", "status": "todo", "kind": "waiting", "area": "work", "overdue": true},
     {"id8": "e5f60718", "title": "Buy groceries", "due": "2026-06-16", "status": "todo", "kind": "task"}
   ],
-  "checkin": {"bible_recap_day": 112, "study_session": "SQL 3", "floor_day": true, "phone_out": false, "spending_logged": true},
-  "tx": [{"amount": 180, "category": "food", "wallet": "Cash", "note": "Lunch"}],
+  "checkin": {"values": {"reading_pages": 25, "run_km": 5}, "floor_day": true, "no_spend": false, "spending_logged": true},
+  "tx": [{"amount": 18, "category": "food", "wallet": "Cash", "note": "Lunch"}],
   "study": {"cards_due": 12, "next_session": "Build B-tree benchmark"},
-  "flex": {"start": "2026-06-15", "end": "2026-06-29", "target": 5000, "spent": 180, "left": 4820, "days_left": 14, "per_day_left": 344.29, "prev": {"start": "2026-05-31", "end": "2026-06-14", "spent": 4650, "target": 5000}}
+  "flex": {"period": "semi_monthly", "start": "2026-06-15", "end": "2026-06-29", "target": 500, "spent": 18, "left": 482, "days_left": 14, "per_day_left": 34.43, "prev": {"start": "2026-05-31", "end": "2026-06-14", "spent": 465, "target": 500}}
 }
 ```
 
 ### `gridlife.claude_flex(p_date date default null)`
+Computes bounds via `gridlife._budget_period_bounds(p_date)` from `UserSettings.budgetPeriod` (`monthly | semi_monthly | biweekly | weekly | none`) and `periodAnchors`. Sums `type = 'expense'` rows where `excludeFromFlex = false`, no `PlannedOccurrence` exists, and `Category.countsTowardBudget = true`. Returns `NULL` (omitted from parent objects) when `budgetPeriod = 'none'`.
 ```sql
 SELECT gridlife.claude_flex();
 ```
 ```json
 {
-  "start": "2026-06-15", "end": "2026-06-29", "target": 5000, "spent": 180,
-  "left": 4820, "days_left": 14, "per_day_left": 344.29,
-  "prev": {"start": "2026-05-31", "end": "2026-06-14", "spent": 4650, "target": 5000}
+  "period": "semi_monthly",
+  "start": "2026-06-15", "end": "2026-06-29", "target": 500, "spent": 18,
+  "left": 482, "days_left": 14, "per_day_left": 34.43,
+  "prev": {"start": "2026-05-31", "end": "2026-06-14", "spent": 465, "target": 500}
 }
 ```
 
@@ -53,7 +88,7 @@ SELECT gridlife.claude_payday('2026-06-30');
   "study": {"done": 6, "target": 6, "latest_session": "SQL 3"},
   "overdue_tasks": [{"id8": "a1b2c3d4", "title": "Send form", "due": "2026-06-14", "status": "todo", "kind": "waiting"}],
   "upcoming_bills": {"items": [{"due": "2026-07-05", "amount": 1200, "note": "Internet", "wallet": "Bank"}], "total": 1200},
-  "wallets": [{"name": "Cash", "currency": "PHP", "balance": 1500}, {"name": "Bank", "currency": "PHP", "balance": 24000}],
+  "wallets": [{"name": "Cash", "currency": "USD", "balance": 150}, {"name": "Bank", "currency": "USD", "balance": 2400}],
   "savings_floor": 20000,
   "month_spend_by_category": {"bills": 3400, "food": 2100, "transport": 620},
   "next_month_bills_total": 3400
@@ -123,12 +158,12 @@ SELECT gridlife.session_report(28);
 ## Write functions
 
 ### `gridlife.log_spend(p_items jsonb, p_date date default null)`
-Uses `UserSettings.defaultSpendWallet` and category `"other"` when omitted. Amount `0` is allowed.
+Uses `UserSettings.defaultSpendWallet` and category `"other"` (if active) when omitted. Validates `category` against the user's non-archived `gridlife."Category"` slugs (raising an error listing valid slugs on mismatch). Amount `0` is allowed.
 ```sql
-SELECT gridlife.log_spend('[{"amount": 150, "note": "Lunch", "category": "food"}, {"amount": 900, "note": "Gear", "wallet": "Bank", "exclude_flex": true}]'::jsonb);
+SELECT gridlife.log_spend('[{"amount": 15, "note": "Lunch", "category": "food"}, {"amount": 90, "note": "Gear", "wallet": "Bank", "exclude_flex": true}]'::jsonb);
 ```
 ```json
-{"date": "2026-06-16", "logged": 2, "total": 1050, "flex": {"start": "2026-06-15", "end": "2026-06-29", "target": 5000, "spent": 330, "left": 4670, "days_left": 14, "per_day_left": 333.57, "prev": {"start": "2026-05-31", "end": "2026-06-14", "spent": 4650, "target": 5000}}}
+{"date": "2026-06-16", "logged": 2, "total": 105, "flex": {"period": "semi_monthly", "start": "2026-06-15", "end": "2026-06-29", "target": 500, "spent": 33, "left": 467, "days_left": 14, "per_day_left": 33.36, "prev": {"start": "2026-05-31", "end": "2026-06-14", "spent": 465, "target": 500}}}
 ```
 
 ### `gridlife.log_income(amount, wallet, note default null, p_date default null)`
@@ -148,26 +183,27 @@ SELECT gridlife.log_transfer(2000, 'Bank', 'Cash', 'Top up cash');
 ```
 
 ### `gridlife.checkin(p jsonb, p_date date default null)`
-Upserts present check-in fields, marks `habits` by unique case-insensitive prefix (to `targetCount`), marks `done` open tasks only on unique `id8` or title substring (returning ambiguous/missing items unchanged), and logs `spend`.
+Accepts check-in values either under `"fields": { "<key>": <value> }` or as top-level keys matching the user's non-archived `CheckinField` keys (validating by `type` / `min` / `max`; unknown keys are returned in `unmatched.fields` without modifying anything). Also accepts `"no_spend": true|false`, `"floor_day": true|false`, `"notes"`, `"habits"` (unique case-insensitive prefix to `targetCount`), `"done"` (unique open-task `id8` or title substring), and `"spend"`. Dual-writes legacy `DailyCheckin` columns during the expand phase when their keys are present.
 ```sql
-SELECT gridlife.checkin('{"bible_recap_day": 113, "run_km": 5, "run_seconds": 1530, "study_session": "SQL 4", "floor_day": true, "phone_out": true, "notes": "no spend", "habits": ["morn", "anki"], "done": ["groceries"]}'::jsonb);
+SELECT gridlife.checkin('{"fields": {"reading_pages": 30}, "run_km": 5, "run_seconds": "25:30", "floor_day": true, "no_spend": true, "habits": ["morn", "review"], "done": ["groceries"]}'::jsonb);
 ```
 ```json
 {
   "date": "2026-06-16",
   "checkin_saved": true,
-  "habits_done": ["Morning study", "Anki"],
+  "habits_done": ["Morning study", "Review flashcards"],
   "tasks_done": [{"id8": "e5f60718", "title": "Buy groceries"}],
-  "flex": {"start": "2026-06-15", "end": "2026-06-29", "target": 5000, "spent": 330, "left": 4670, "days_left": 14, "per_day_left": 333.57, "prev": {"start": "2026-05-31", "end": "2026-06-14", "spent": 4650, "target": 5000}}
+  "flex": {"period": "semi_monthly", "start": "2026-06-15", "end": "2026-06-29", "target": 500, "spent": 33, "left": 467, "days_left": 14, "per_day_left": 33.36, "prev": {"start": "2026-05-31", "end": "2026-06-14", "spent": 465, "target": 500}}
 }
 ```
 
 ### `gridlife.add_task(title, due, kind default 'task', area default null, notes default null)`
+Validates non-null `area` against the user's non-archived `gridlife."Area"` slugs (raising an error listing valid slugs on mismatch).
 ```sql
-SELECT gridlife.add_task('Confirm schedule', '2026-06-20', 'waiting', 'church', 'Awaiting reply');
+SELECT gridlife.add_task('Confirm schedule', '2026-06-20', 'waiting', 'work', 'Awaiting reply');
 ```
 ```json
-{"task": {"id8": "9c0d1e2f", "title": "Confirm schedule", "due": "2026-06-20", "status": "todo", "kind": "waiting", "area": "church"}, "flex": {"start": "2026-06-15", "end": "2026-06-29", "spent": 330, "days_left": 14, "prev": {"start": "2026-05-31", "end": "2026-06-14", "spent": 4650}}}
+{"task": {"id8": "9c0d1e2f", "title": "Confirm schedule", "due": "2026-06-20", "status": "todo", "kind": "waiting", "area": "work"}, "flex": {"period": "semi_monthly", "start": "2026-06-15", "end": "2026-06-29", "spent": 33, "days_left": 14, "prev": {"start": "2026-05-31", "end": "2026-06-14", "spent": 465}}}
 ```
 
 ### `gridlife.set_task(id_or_text, status, due default null, reason default null)`

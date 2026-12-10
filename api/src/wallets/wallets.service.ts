@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { parseDateKey, todayDateKey } from '../common/date.utils';
 import { PrismaService } from '../prisma.service';
 import { CreateWalletDto, UpdateWalletDto } from './dto/wallet.dto';
 
@@ -79,7 +80,7 @@ export class WalletsService {
         where: { userId },
         select: { currency: true },
       });
-      currency = settings?.currency ?? 'PHP';
+      currency = settings?.currency ?? 'USD';
     }
 
     return this.prisma.$transaction(async (prisma) => {
@@ -94,8 +95,7 @@ export class WalletsService {
       });
 
       if (hasInitialAmount) {
-        const date = new Date();
-        date.setHours(0, 0, 0, 0);
+        const date = parseDateKey(todayDateKey());
         const amount = new Prisma.Decimal(Math.abs(dto.initialAmount!));
 
         if (dto.initialAmount! > 0) {
@@ -103,6 +103,7 @@ export class WalletsService {
             data: {
               userId,
               type: 'income',
+              category: 'income',
               amount,
               date,
               note: 'Initial balance',
@@ -114,6 +115,8 @@ export class WalletsService {
             data: {
               userId,
               type: 'expense',
+              category: 'other',
+              excludeFromFlex: true,
               amount,
               date,
               note: 'Opening debt',

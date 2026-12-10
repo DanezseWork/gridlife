@@ -14,12 +14,14 @@ import {
   api,
   apiPaths,
   peekCached,
+  type Area,
+  type CheckinField,
   type DailyCheckinResponse,
   type Task,
-  type TaskArea,
   type TaskCalendarDay,
   type TaskKind,
   type TaskStatus,
+  type User,
 } from "@/lib/api";
 import {
   getTodayKey,
@@ -59,6 +61,16 @@ export default function TasksPage() {
   );
   const [checkinData, setCheckinData] = useState<DailyCheckinResponse | null>(
     () => peekCached<DailyCheckinResponse>(apiPaths.checkin(todayKey)) ?? null,
+  );
+  const [checkinFields, setCheckinFields] = useState<CheckinField[]>(
+    () => peekCached<CheckinField[]>(apiPaths.checkinFields) ?? [],
+  );
+  const [areas, setAreas] = useState<Area[]>(
+    () => peekCached<Area[]>(apiPaths.areas) ?? [],
+  );
+  const [floorDayLabel, setFloorDayLabel] = useState<string>(
+    () =>
+      peekCached<User>(apiPaths.me)?.settings?.floorDayLabel ?? "Rest day",
   );
   const [calendarDays, setCalendarDays] = useState<TaskCalendarDay[]>(
     () =>
@@ -142,6 +154,22 @@ export default function TasksPage() {
       .getOverdueTasks()
       .then((data) => setOverdueTasks(data))
       .catch(() => undefined);
+    api
+      .getCheckinFields()
+      .then((fields) => setCheckinFields(fields))
+      .catch(() => undefined);
+    api
+      .getAreas()
+      .then((list) => setAreas(list))
+      .catch(() => undefined);
+    api
+      .getMe()
+      .then((me) => {
+        if (me.settings?.floorDayLabel) {
+          setFloorDayLabel(me.settings.floorDayLabel);
+        }
+      })
+      .catch(() => undefined);
   }, []);
 
   useEffect(() => {
@@ -157,12 +185,9 @@ export default function TasksPage() {
   }
 
   async function handleSaveCheckin(payload: {
-    bibleRecapDay: number | null;
-    runKm: number | null;
-    runSeconds: number | null;
-    studySession: string | null;
+    values: Record<string, unknown>;
+    noSpend: boolean;
     floorDay: boolean;
-    phoneOut: boolean;
     notes: string | null;
   }) {
     const saved = await api.saveCheckin(selectedDate, payload);
@@ -247,7 +272,7 @@ export default function TasksPage() {
       details?: string;
       status?: TaskStatus;
       kind?: TaskKind;
-      area?: TaskArea | null;
+      area?: string | null;
       dropReason?: string;
     },
   ) {
@@ -328,6 +353,8 @@ export default function TasksPage() {
         <DailyCheckinCard
           date={selectedDate}
           data={checkinData}
+          fields={checkinFields}
+          floorDayLabel={floorDayLabel}
           editable={isCheckinEditable}
           onSave={handleSaveCheckin}
         />
@@ -395,6 +422,7 @@ export default function TasksPage() {
         open={dialogOpen}
         onOpenChange={setDialogOpen}
         date={selectedDate}
+        areas={areas}
         onCreateTask={handleCreate}
         onCreateHabit={handleCreateHabit}
       />

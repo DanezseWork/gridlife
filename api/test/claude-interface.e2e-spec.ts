@@ -10,6 +10,7 @@ import {
   addDaysToDateKey,
   parseDateKey,
 } from '../src/common/date.utils';
+import { DEFAULT_AREAS, DEFAULT_CATEGORIES } from '../src/common/defaults';
 import { PrismaService } from '../src/prisma.service';
 
 interface FlexJson {
@@ -71,6 +72,7 @@ describe('Gridlife Data Model & Claude SQL Interface (e2e)', () => {
   let userId: string;
   let cashWalletId: string;
   let bankWalletId: string;
+  let loginIpCounter = 0;
 
   async function callSqlJson<T = Record<string, unknown>>(
     sql: string,
@@ -80,7 +82,7 @@ describe('Gridlife Data Model & Claude SQL Interface (e2e)', () => {
     return rows[0].result as T;
   }
 
-  async function resetSingleTestUser() {
+  async function resetSingleTestUser(timezone = 'UTC') {
     await prisma.reviewLog.deleteMany();
     await prisma.card.deleteMany();
     await prisma.deck.deleteMany();
@@ -91,6 +93,9 @@ describe('Gridlife Data Model & Claude SQL Interface (e2e)', () => {
     await prisma.studyPhase.deleteMany();
     await prisma.studyPlan.deleteMany();
     await prisma.dailyCheckin.deleteMany();
+    await prisma.checkinField.deleteMany();
+    await prisma.category.deleteMany();
+    await prisma.area.deleteMany();
     await prisma.subtask.deleteMany();
     await prisma.task.deleteMany();
     await prisma.plannedOccurrence.deleteMany();
@@ -111,21 +116,66 @@ describe('Gridlife Data Model & Claude SQL Interface (e2e)', () => {
         name: 'Test Owner',
         settings: {
           create: {
-            currency: 'PHP',
-            timezone: 'UTC',
+            currency: 'USD',
+            timezone,
+            budgetPeriod: 'semi_monthly',
+            periodAnchors: [15, 'last'],
+            budgetTarget: 5000,
             flexTargetPerHalf: 5000,
             paydays: [15, 'last'],
             savingsFloor: 20000,
             studySessionsPerWeek: 3,
             defaultSpendWallet: 'Cash',
+            onboardedAt: new Date(),
           },
+        },
+        categories: {
+          create: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
+        },
+        areas: {
+          create: DEFAULT_AREAS.map((a) => ({ ...a })),
+        },
+        checkinFields: {
+          create: [
+            {
+              key: 'reading_pages',
+              label: 'Reading pages',
+              type: 'integer',
+              min: 0,
+              max: 1000,
+              sortOrder: 0,
+            },
+            {
+              key: 'run_km',
+              label: 'Run distance',
+              type: 'decimal',
+              unit: 'km',
+              min: 0,
+              group: 'run',
+              sortOrder: 1,
+            },
+            {
+              key: 'run_seconds',
+              label: 'Run time',
+              type: 'duration',
+              min: 0,
+              group: 'run',
+              sortOrder: 2,
+            },
+            {
+              key: 'study_session',
+              label: 'Study session',
+              type: 'text',
+              sortOrder: 3,
+            },
+          ],
         },
         wallets: {
           create: [
-            { name: 'Cash', currency: 'PHP', color: '#00ffff', icon: 'wallet' },
+            { name: 'Cash', currency: 'USD', color: '#00ffff', icon: 'wallet' },
             {
               name: 'Bank',
-              currency: 'PHP',
+              currency: 'USD',
               color: '#34d399',
               icon: 'landmark',
             },
@@ -139,8 +189,10 @@ describe('Gridlife Data Model & Claude SQL Interface (e2e)', () => {
     cashWalletId = user.wallets.find((w) => w.name === 'Cash')!.id;
     bankWalletId = user.wallets.find((w) => w.name === 'Bank')!.id;
 
+    loginIpCounter += 1;
     const loginRes = await request(app.getHttpServer())
       .post('/auth/login')
+      .set('x-forwarded-for', `10.10.0.${loginIpCounter}`)
       .send({ email: 'test@example.com', password: 'test-password' })
       .expect(201);
 
@@ -282,7 +334,7 @@ describe('Gridlife Data Model & Claude SQL Interface (e2e)', () => {
             wallet: 'bank',
             exclude_flex: true,
           },
-          { amount: 0, note: 'Covered coffee', category: 'treat' },
+          { amount: 0, note: 'Covered coffee', category: 'gifts' },
         ]),
       );
 
@@ -403,7 +455,7 @@ describe('Gridlife Data Model & Claude SQL Interface (e2e)', () => {
           },
           {
             userId,
-            name: 'Anki',
+            name: 'Flashcards',
             targetCount: 3,
             frequency: 'daily',
             sortOrder: 1,
@@ -445,19 +497,19 @@ describe('Gridlife Data Model & Claude SQL Interface (e2e)', () => {
       const res = await callSqlJson<CheckinResultJson>(
         `SELECT gridlife.checkin($1::jsonb, '2026-06-16'::date) AS result`,
         JSON.stringify({
-          bible_recap_day: 112,
+          reading_pages: 42,
           run_km: 5,
           run_seconds: 1560,
           study_session: 'SQL 3',
           floor_day: true,
-          habits: ['stud', 'anki'],
+          habits: ['stud', 'flash'],
           done: ['budget', 'dental'],
           spend: [{ amount: 85, note: 'Snack', category: 'food' }],
         }),
       );
 
       expect(res.checkin_saved).toBe(true);
-      expect(res.habits_done).toEqual(['Study block', 'Anki']);
+      expect(res.habits_done).toEqual(['Study block', 'Flashcards']);
       expect(res.tasks_done).toEqual([
         { id8: taskUnique.id.slice(0, 8), title: 'Book dental checkup' },
       ]);
@@ -511,8 +563,14 @@ describe('Gridlife Data Model & Claude SQL Interface (e2e)', () => {
         },
       ]);
       expect(todaySummary.checkin).toMatchObject({
-        bible_recap_day: 112,
-        study_session: 'SQL 3',
+        values: {
+          reading_pages: 42,
+          run_km: 5,
+          run_seconds: 1560,
+          study_session: 'SQL 3',
+        },
+        floor_day: true,
+        no_spend: false,
         spending_logged: true,
       });
     });
@@ -565,19 +623,19 @@ describe('Gridlife Data Model & Claude SQL Interface (e2e)', () => {
       // Next 14 days from June 30 (June 30..July 14) includes July 5 -> 1200
       expect(monthEnd.upcoming_bills.total).toBe(1200);
       expect(monthEnd.wallets).toEqual([
-        { name: 'Cash', currency: 'PHP', balance: 1600 },
-        { name: 'Bank', currency: 'PHP', balance: 8000 },
+        { name: 'Cash', currency: 'USD', balance: 1600 },
+        { name: 'Bank', currency: 'USD', balance: 8000 },
       ]);
 
       // add_task + single-user guard check
       const added = await callSqlJson<{
         task: { id8: string; kind: string; area: string };
       }>(
-        `SELECT gridlife.add_task('Confirm fellowship schedule', '2026-07-02'::date, 'waiting', 'church', 'Reply expected') AS result`,
+        `SELECT gridlife.add_task('Confirm team schedule', '2026-07-02'::date, 'waiting', 'work', 'Reply expected') AS result`,
       );
       expect(added.task.id8).toHaveLength(8);
       expect(added.task.kind).toBe('waiting');
-      expect(added.task.area).toBe('church');
+      expect(added.task.area).toBe('work');
 
       await prisma.user.create({
         data: { email: 'extra@example.com', password: 'x' },
@@ -600,7 +658,7 @@ describe('Gridlife Data Model & Claude SQL Interface (e2e)', () => {
           date: parseDateKey(fiveDaysAgo),
           status: 'todo',
           kind: 'waiting',
-          area: 'career',
+          area: 'work',
         },
       });
       const oldTaskToDrop = await prisma.task.create({
@@ -651,18 +709,20 @@ describe('Gridlife Data Model & Claude SQL Interface (e2e)', () => {
         .expect(200);
       expect((overdueAfter.body as { data: unknown[] }).data).toEqual([]);
 
-      // Check-in derives spendingLogged = true when notes include "no spend"
+      // Check-in derives spendingLogged = true when noSpend or notes include "no spend"
       const checkinRes = await request(app.getHttpServer())
         .put(`/checkins/${today}`)
         .set('Authorization', `Bearer ${token}`)
         .send({
-          bibleRecapDay: 45,
-          runKm: 4.5,
-          runSeconds: 1350,
-          studySession: 'Indexing 2',
+          values: {
+            reading_pages: 30,
+            run_km: 4.5,
+            run_seconds: 1350,
+            study_session: 'Indexing 2',
+          },
           floorDay: false,
-          phoneOut: true,
-          notes: 'Rest evening, no spend',
+          noSpend: true,
+          notes: 'Quiet evening',
         })
         .expect(200);
       expect(

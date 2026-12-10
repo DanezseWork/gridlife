@@ -326,21 +326,6 @@ export class StudyService {
     return habit.name;
   }
 
-  private async markAnkiHabitIfExists(
-    userId: string,
-    todayKey: string,
-  ): Promise<string | null> {
-    const habits = await this.prisma.habit.findMany({
-      where: { userId, archivedAt: null },
-      select: { id: true, name: true },
-      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
-    });
-
-    const match = habits.find((h) => h.name.trim().toLowerCase() === 'anki');
-    if (!match) return null;
-    return this.markHabitCompletedForDate(userId, match.id, todayKey);
-  }
-
   async getProgression(userId: string, now = new Date()) {
     const { timezone, todayKey } = await this.getUserTimezoneContext(
       userId,
@@ -501,6 +486,15 @@ export class StudyService {
         orderBy: { createdAt: 'asc' },
         include: {
           plan: { select: { id: true, title: true } },
+          completionHabit: {
+            select: {
+              id: true,
+              name: true,
+              color: true,
+              icon: true,
+              archivedAt: true,
+            },
+          },
         },
       }),
       this.prisma.card.findMany({
@@ -578,6 +572,19 @@ export class StudyService {
         title: deck.title,
         planId: deck.planId,
         planTitle: deck.plan?.title ?? null,
+        completionHabitId:
+          deck.completionHabit && deck.completionHabit.archivedAt === null
+            ? deck.completionHabitId
+            : null,
+        completionHabit:
+          deck.completionHabit && deck.completionHabit.archivedAt === null
+            ? {
+                id: deck.completionHabit.id,
+                name: deck.completionHabit.name,
+                color: deck.completionHabit.color,
+                icon: deck.completionHabit.icon,
+              }
+            : null,
         newPerDay: deck.newPerDay,
         createdAt: deck.createdAt.toISOString(),
         totalCards: stats.totalCards,
@@ -3199,11 +3206,13 @@ export class StudyService {
 
   async createDeck(userId: string, dto: CreateDeckDto) {
     await this.assertValidPlan(userId, dto.planId);
+    await this.assertValidLinkedHabit(userId, dto.completionHabitId);
     const deck = await this.prisma.deck.create({
       data: {
         userId,
         title: dto.title.trim(),
         planId: dto.planId ?? null,
+        completionHabitId: dto.completionHabitId ?? null,
         newPerDay: dto.newPerDay ?? 10,
       },
     });
@@ -3219,12 +3228,19 @@ export class StudyService {
     if (dto.planId !== undefined) {
       await this.assertValidPlan(userId, dto.planId);
     }
+    if (dto.completionHabitId !== undefined) {
+      await this.assertValidLinkedHabit(userId, dto.completionHabitId);
+    }
 
     await this.prisma.deck.update({
       where: { id: deckId },
       data: {
         title: dto.title !== undefined ? dto.title.trim() : undefined,
         planId: dto.planId !== undefined ? dto.planId : undefined,
+        completionHabitId:
+          dto.completionHabitId !== undefined
+            ? dto.completionHabitId
+            : undefined,
         newPerDay: dto.newPerDay,
       },
     });
@@ -3534,9 +3550,13 @@ export class StudyService {
     const thisDeckSummary = deckSummaries.find((d) => d.id === card.deckId);
     const deckDoneForToday = (thisDeckSummary?.cardsToReview ?? 0) === 0;
 
-    let ankiHabitCompleted: string | null = null;
-    if (deckDoneForToday) {
-      ankiHabitCompleted = await this.markAnkiHabitIfExists(userId, todayKey);
+    let completionHabitCompleted: string | null = null;
+    if (deckDoneForToday && card.deck.completionHabitId) {
+      completionHabitCompleted = await this.markHabitCompletedForDate(
+        userId,
+        card.deck.completionHabitId,
+        todayKey,
+      );
     }
 
     const stillDueToday = updatedCard.due.getTime() <= todayEndUtc.getTime();
@@ -3551,7 +3571,8 @@ export class StudyService {
       card: formatted,
       requeueCard: stillDueToday ? formatted : null,
       deckDoneForToday,
-      ankiHabitCompleted,
+      completionHabitCompleted,
+      ankiHabitCompleted: completionHabitCompleted,
       progression,
     };
   }

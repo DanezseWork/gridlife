@@ -29,10 +29,9 @@ import {
   ApiError,
   apiPaths,
   peekCached,
-  TRANSACTION_CATEGORIES,
+  type Category,
   type PlannedQueueItem,
   type Transaction,
-  type TransactionCategory,
   type Wallet,
 } from "@/lib/api";
 import { getReadableItemColor } from "@/lib/color-utils";
@@ -144,6 +143,9 @@ export default function FinancePage() {
   const [plannedQueue, setPlannedQueue] = useState<PlannedQueueItem[]>(
     () => peekCached<PlannedQueueItem[]>(apiPaths.plannedQueue) ?? [],
   );
+  const [categories, setCategories] = useState<Category[]>(
+    () => peekCached<Category[]>(apiPaths.categories) ?? [],
+  );
   const [loading, setLoading] = useState(() => !hasCachedFinanceData());
   const [loadError, setLoadError] = useState<string | null>(null);
   const [txDialogOpen, setTxDialogOpen] = useState(false);
@@ -152,7 +154,7 @@ export default function FinancePage() {
 
   const [txTiming, setTxTiming] = useState<"now" | "scheduled" | "recurring">("now");
   const [txType, setTxType] = useState<"income" | "expense" | "transfer">("expense");
-  const [category, setCategory] = useState<TransactionCategory>("other");
+  const [category, setCategory] = useState<string>("other");
   const [excludeFromFlex, setExcludeFromFlex] = useState(false);
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
@@ -180,14 +182,18 @@ export default function FinancePage() {
     }
     setLoadError(null);
     try {
-      const [w, t, queue] = await Promise.all([
+      const [w, t, queue, cats] = await Promise.all([
         api.getWallets(),
         api.getTransactions(),
         api.getPlannedQueue(),
+        api.getCategories().catch(() => [] as Category[]),
       ]);
       setWallets(w);
       setTransactions(t);
       setPlannedQueue(queue);
+      if (cats.length > 0) {
+        setCategories(cats);
+      }
       setEditingWallet((current) =>
         current ? w.find((wallet) => wallet.id === current.id) ?? null : null,
       );
@@ -241,6 +247,33 @@ export default function FinancePage() {
       : transferTargets[0].id;
   }, [txType, toWalletId, transferTargets]);
 
+  const categoryOptions = useMemo(() => {
+    const filtered = categories.filter((c) => {
+      if (txType === "income") return c.kind === "income" || c.kind === "both";
+      if (txType === "expense") return c.kind === "expense" || c.kind === "both";
+      return true;
+    });
+    const source = filtered.length > 0 ? filtered : categories;
+    if (source.length === 0) {
+      return [
+        {
+          value: txType === "income" ? "income" : "other",
+          label: txType === "income" ? "Income" : "Other",
+        },
+      ];
+    }
+    return source.map((c) => ({ value: c.slug, label: c.name }));
+  }, [categories, txType]);
+
+  const effectiveCategory = useMemo(() => {
+    if (categoryOptions.some((opt) => opt.value === category)) {
+      return category;
+    }
+    const preferred = txType === "income" ? "income" : "other";
+    const match = categoryOptions.find((opt) => opt.value === preferred);
+    return match ? match.value : (categoryOptions[0]?.value ?? preferred);
+  }, [category, categoryOptions, txType]);
+
   useEffect(() => {
     loadData();
   }, [loadData]);
@@ -253,7 +286,7 @@ export default function FinancePage() {
           type: txType,
           amount: parseFloat(amount),
           date,
-          category,
+          category: effectiveCategory,
           excludeFromFlex: txType === "expense" ? excludeFromFlex : false,
           note: note || undefined,
           fromWalletId:
@@ -467,7 +500,11 @@ export default function FinancePage() {
                 <h2 className="text-sm font-medium opacity-60 sm:text-base">
                   Transactions
                 </h2>
-                <TransactionsTable transactions={transactions} wallets={wallets} />
+                <TransactionsTable
+                  transactions={transactions}
+                  wallets={wallets}
+                  categories={categories}
+                />
               </section>
             </div>
           </>
@@ -518,7 +555,7 @@ export default function FinancePage() {
                       setTxType(t);
                       if (t === "income") {
                         setCategory("income");
-                      } else if (category === "income") {
+                      } else if (t === "expense" && category === "income") {
                         setCategory("other");
                       }
                     }}
@@ -609,14 +646,9 @@ export default function FinancePage() {
                     <div className="space-y-2">
                       <Label>Category</Label>
                       <SelectPicker
-                        value={category}
-                        onChange={(val) =>
-                          setCategory(val as TransactionCategory)
-                        }
-                        options={TRANSACTION_CATEGORIES.map((cat) => ({
-                          value: cat,
-                          label: cat.charAt(0).toUpperCase() + cat.slice(1),
-                        }))}
+                        value={effectiveCategory}
+                        onChange={(val) => setCategory(val)}
+                        options={categoryOptions}
                       />
                     </div>
                   </div>
@@ -643,16 +675,16 @@ export default function FinancePage() {
                     >
                       <div className="min-w-0">
                         <p className="text-xs font-medium sm:text-sm">
-                          Exclude from flex
+                          Exclude from spending budget
                         </p>
                         <p className="text-[11px] opacity-55">
-                          One-off cost paid from savings
+                          One-off cost not counted this period
                         </p>
                       </div>
                       <ToggleSwitch
                         checked={excludeFromFlex}
                         onCheckedChange={setExcludeFromFlex}
-                        aria-label="Exclude from flex"
+                        aria-label="Exclude from spending budget"
                       />
                     </div>
                   )}

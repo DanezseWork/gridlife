@@ -101,9 +101,7 @@ function buildHabitLogs(
     cursor = addDays(cursor, 1)
   ) {
     const key = dateKey(cursor);
-    if (
-      !isHabitDueOnDate(frequency, scheduleDays, key, anchorDateKey)
-    ) {
+    if (!isHabitDueOnDate(frequency, scheduleDays, key, anchorDateKey)) {
       continue;
     }
 
@@ -161,11 +159,7 @@ function createHabitCompleter(profile: HabitCompletionProfile) {
       return completed;
     }
 
-    if (
-      profile.slumpRate &&
-      profile.slumpDays &&
-      rng() < profile.slumpRate
-    ) {
+    if (profile.slumpRate && profile.slumpDays && rng() < profile.slumpRate) {
       const [min, max] = profile.slumpDays;
       slumpDaysLeft = min + Math.floor(rng() * (max - min + 1));
       completedPreviousDueDay = false;
@@ -176,10 +170,7 @@ function createHabitCompleter(profile: HabitCompletionProfile) {
     if (completedPreviousDueDay && profile.streakBoost) {
       rate += profile.streakBoost;
     }
-    if (
-      profile.weekendBoost &&
-      (dayOfWeek === 0 || dayOfWeek === 6)
-    ) {
+    if (profile.weekendBoost && (dayOfWeek === 0 || dayOfWeek === 6)) {
       rate += profile.weekendBoost;
     }
 
@@ -195,12 +186,22 @@ async function deleteDemoUser(userId: string) {
   });
   await prisma.card.deleteMany({ where: { deck: { userId } } });
   await prisma.deck.deleteMany({ where: { userId } });
+  await prisma.studySessionAttempt.deleteMany({
+    where: { session: { phase: { plan: { userId } } } },
+  });
+  await prisma.studySessionMaterial.deleteMany({
+    where: { session: { phase: { plan: { userId } } } },
+  });
+  await prisma.studyMaterial.deleteMany({ where: { userId } });
   await prisma.studySession.deleteMany({
     where: { phase: { plan: { userId } } },
   });
   await prisma.studyPhase.deleteMany({ where: { plan: { userId } } });
   await prisma.studyPlan.deleteMany({ where: { userId } });
   await prisma.dailyCheckin.deleteMany({ where: { userId } });
+  await prisma.checkinField.deleteMany({ where: { userId } });
+  await prisma.category.deleteMany({ where: { userId } });
+  await prisma.area.deleteMany({ where: { userId } });
   await prisma.subtask.deleteMany({ where: { task: { userId } } });
   await prisma.task.deleteMany({ where: { userId } });
   await prisma.plannedOccurrence.deleteMany({
@@ -242,28 +243,220 @@ async function main() {
       settings: {
         create: {
           baseColor: '#000000',
-          accentColor: '#00ffff',
-          currency: 'PHP',
+          accentColor: '#ffffff',
+          currency: 'USD',
+          timezone: 'Europe/Berlin',
+          budgetPeriod: 'monthly',
+          periodAnchors: [1],
+          budgetTarget: 1500,
+          floorDayLabel: 'Rest day',
+          onboardedAt: new Date(),
         },
+      },
+      categories: {
+        create: [
+          {
+            slug: 'food',
+            name: 'Food & Dining',
+            kind: 'expense',
+            color: '#fb923c',
+            icon: 'utensils',
+            sortOrder: 0,
+            countsTowardBudget: true,
+          },
+          {
+            slug: 'groceries',
+            name: 'Groceries',
+            kind: 'expense',
+            color: '#84cc16',
+            icon: 'shopping-bag',
+            sortOrder: 1,
+            countsTowardBudget: true,
+          },
+          {
+            slug: 'transport',
+            name: 'Transport',
+            kind: 'expense',
+            color: '#60a5fa',
+            icon: 'car',
+            sortOrder: 2,
+            countsTowardBudget: true,
+          },
+          {
+            slug: 'housing',
+            name: 'Housing',
+            kind: 'expense',
+            color: '#a855f7',
+            icon: 'home',
+            sortOrder: 3,
+            countsTowardBudget: true,
+          },
+          {
+            slug: 'bills',
+            name: 'Bills & Utilities',
+            kind: 'expense',
+            color: '#f59e0b',
+            icon: 'zap',
+            sortOrder: 4,
+            countsTowardBudget: true,
+          },
+          {
+            slug: 'health',
+            name: 'Health',
+            kind: 'expense',
+            color: '#ef4444',
+            icon: 'heart',
+            sortOrder: 5,
+            countsTowardBudget: true,
+          },
+          {
+            slug: 'personal',
+            name: 'Personal',
+            kind: 'expense',
+            color: '#06b6d4',
+            icon: 'smile',
+            sortOrder: 6,
+            countsTowardBudget: true,
+          },
+          {
+            slug: 'entertainment',
+            name: 'Entertainment',
+            kind: 'expense',
+            color: '#ec4899',
+            icon: 'film',
+            sortOrder: 7,
+            countsTowardBudget: true,
+          },
+          {
+            slug: 'gifts',
+            name: 'Gifts',
+            kind: 'expense',
+            color: '#fb7185',
+            icon: 'gift',
+            sortOrder: 8,
+            countsTowardBudget: true,
+          },
+          {
+            slug: 'giving',
+            name: 'Giving',
+            kind: 'expense',
+            color: '#14b8a6',
+            icon: 'handshake',
+            sortOrder: 9,
+            countsTowardBudget: true,
+          },
+          {
+            slug: 'savings',
+            name: 'Savings',
+            kind: 'both',
+            color: '#10b981',
+            icon: 'piggy-bank',
+            sortOrder: 10,
+            countsTowardBudget: true,
+          },
+          {
+            slug: 'investment',
+            name: 'Investment',
+            kind: 'both',
+            color: '#6366f1',
+            icon: 'coins',
+            sortOrder: 11,
+            countsTowardBudget: true,
+          },
+          {
+            slug: 'income',
+            name: 'Income',
+            kind: 'income',
+            color: '#22c55e',
+            icon: 'wallet',
+            sortOrder: 12,
+            countsTowardBudget: false,
+          },
+          {
+            slug: 'other',
+            name: 'Other',
+            kind: 'both',
+            color: '#94a3b8',
+            icon: 'sparkles',
+            sortOrder: 13,
+            countsTowardBudget: true,
+          },
+        ],
+      },
+      areas: {
+        create: [
+          { slug: 'work', name: 'Work', color: '#60a5fa', sortOrder: 0 },
+          { slug: 'health', name: 'Health', color: '#34d399', sortOrder: 1 },
+          { slug: 'money', name: 'Money', color: '#f59e0b', sortOrder: 2 },
+          {
+            slug: 'relationships',
+            name: 'Relationships',
+            color: '#ec4899',
+            sortOrder: 3,
+          },
+          {
+            slug: 'personal',
+            name: 'Personal',
+            color: '#06b6d4',
+            sortOrder: 4,
+          },
+          {
+            slug: 'learning',
+            name: 'Learning',
+            color: '#a855f7',
+            sortOrder: 5,
+          },
+        ],
+      },
+      checkinFields: {
+        create: [
+          {
+            key: 'mood',
+            label: 'Mood',
+            type: 'rating',
+            min: 1,
+            max: 5,
+            sortOrder: 0,
+          },
+          {
+            key: 'run_km',
+            label: 'Run distance',
+            type: 'decimal',
+            unit: 'km',
+            min: 0,
+            placeholder: '0.0',
+            group: 'run',
+            sortOrder: 1,
+          },
+          {
+            key: 'run_seconds',
+            label: 'Run time',
+            type: 'duration',
+            min: 0,
+            placeholder: '27:30',
+            group: 'run',
+            sortOrder: 2,
+          },
+        ],
       },
       wallets: {
         create: [
           {
-            name: 'Cash',
-            currency: 'PHP',
+            name: 'Checking',
+            currency: 'USD',
             color: '#00ffff',
             icon: 'wallet',
           },
           {
             name: 'Savings',
-            currency: 'PHP',
-            color: '#ff00ff',
+            currency: 'USD',
+            color: '#34d399',
             icon: 'piggy-bank',
           },
           {
-            name: 'USD Travel',
-            currency: 'USD',
-            color: '#00ff88',
+            name: 'EUR Travel',
+            currency: 'EUR',
+            color: '#60a5fa',
             icon: 'circle-dollar-sign',
           },
         ],
@@ -449,55 +642,63 @@ async function main() {
     },
     {
       type: 'expense',
-      amount: 2499,
+      category: 'groceries',
+      amount: 120,
       date: addDays(today, -38),
-      note: 'Groceries — SM Supermarket',
+      note: 'Supermarket groceries',
       fromWalletId: cash.id,
     },
     {
       type: 'expense',
-      amount: 549,
+      category: 'entertainment',
+      amount: 15,
       date: addDays(today, -35),
-      note: 'Netflix subscription',
+      note: 'Streaming subscription',
       fromWalletId: cash.id,
     },
     {
       type: 'expense',
-      amount: 320,
+      category: 'transport',
+      amount: 18,
       date: addDays(today, -33),
-      note: 'Grab ride to BGC',
+      note: 'City transit ride',
       fromWalletId: cash.id,
     },
     {
       type: 'income',
-      amount: 50000,
+      category: 'income',
+      amount: 2400,
       date: addDays(today, -31),
       note: 'Bi-weekly paycheck',
       toWalletId: cash.id,
     },
     {
       type: 'expense',
-      amount: 1850,
+      category: 'bills',
+      amount: 95,
       date: addDays(today, -28),
-      note: 'Meralco electricity bill',
+      note: 'Monthly electricity bill',
       fromWalletId: cash.id,
     },
     {
       type: 'expense',
-      amount: 150,
+      category: 'bills',
+      amount: 35,
       date: addDays(today, -25),
-      note: 'Mobile load (Globe)',
+      note: 'Mobile phone plan',
       fromWalletId: cash.id,
     },
     {
       type: 'expense',
-      amount: 680,
+      category: 'food',
+      amount: 28,
       date: addDays(today, -22),
       note: 'Coffee + lunch — coworking day',
       fromWalletId: cash.id,
     },
     {
       type: 'income',
+      category: 'income',
       amount: 750,
       date: addDays(today, -18),
       note: 'Freelance invoice — logo design',
@@ -505,9 +706,10 @@ async function main() {
     },
     {
       type: 'expense',
-      amount: 1200,
+      category: 'food',
+      amount: 50,
       date: addDays(today, -14),
-      note: 'Pluxee meal allowance top-up',
+      note: 'Meal card top-up',
       fromWalletId: cash.id,
     },
     {
@@ -568,6 +770,12 @@ async function main() {
       data: {
         userId: user.id,
         type: tx.type,
+        category:
+          'category' in tx
+            ? tx.category
+            : tx.type === 'income'
+              ? 'income'
+              : 'other',
         amount: tx.amount,
         date: tx.date,
         note: tx.note,
@@ -639,7 +847,12 @@ async function main() {
         fromWalletId: usdTravel.id,
         kind: 'recurring',
         frequency: 'yearly',
-        scheduleDays: { yearly: [{ month: 6, day: 20 }, { month: 12, day: 1 }] },
+        scheduleDays: {
+          yearly: [
+            { month: 6, day: 20 },
+            { month: 12, day: 1 },
+          ],
+        },
         startDate: parseDateKey(dateKey(today)),
       },
       {
@@ -667,8 +880,16 @@ async function main() {
       sortOrder: 0,
       subtasks: {
         create: [
-          { title: 'Test login on mobile', sortOrder: 0, completedAt: new Date() },
-          { title: 'Review habits grid and streaks', sortOrder: 1, completedAt: new Date() },
+          {
+            title: 'Test login on mobile',
+            sortOrder: 0,
+            completedAt: new Date(),
+          },
+          {
+            title: 'Review habits grid and streaks',
+            sortOrder: 1,
+            completedAt: new Date(),
+          },
           { title: 'Walk through task calendar', sortOrder: 2 },
           { title: 'Show finance wallets and plans', sortOrder: 3 },
         ],
@@ -844,9 +1065,11 @@ async function main() {
   console.log('- 4 habits with 12 weeks of completion history');
   console.log(`- ${habitLogs.length} habit log entries`);
   console.log('- 12 standalone tasks (today, yesterday, past, and upcoming)');
-  console.log('- 3 incomplete tasks on yesterday (for transfer-to-today testing)');
+  console.log(
+    '- 3 incomplete tasks on yesterday (for transfer-to-today testing)',
+  );
   console.log('- 1 demo prep task with 4 subtasks (2 complete)');
-  console.log('- 3 wallets (PHP cash/savings + USD travel)');
+  console.log('- 3 wallets (USD checking/savings + EUR travel)');
   console.log('- 19 historical transactions');
   console.log('- 2 scheduled future transactions');
   console.log('- 5 recurring plans (weekly, monthly, yearly)');

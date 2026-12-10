@@ -5,9 +5,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { CategoriesService } from '../categories/categories.service';
 import { parseDateKey, todayDateKey } from '../common/date.utils';
-import { PrismaService } from '../prisma.service';
 import { PlannedTransactionsService } from '../planned-transactions/planned-transactions.service';
+import { PrismaService } from '../prisma.service';
 import { CreateTransactionDto } from './dto/transaction.dto';
 
 @Injectable()
@@ -15,6 +16,7 @@ export class TransactionsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly plannedTransactionsService: PlannedTransactionsService,
+    private readonly categoriesService: CategoriesService,
   ) {}
 
   async findAll(userId: string) {
@@ -53,13 +55,18 @@ export class TransactionsService {
         throw new BadRequestException('toWalletId required for income');
       }
       await this.ensureWalletOwnership(userId, dto.toWalletId);
+      const category = await this.categoriesService.resolveValidSlug(
+        userId,
+        dto.category,
+        'income',
+      );
 
       const tx = await this.prisma.transaction.create({
         data: {
           userId,
           type: 'income',
           amount,
-          category: dto.category ?? 'income',
+          category,
           excludeFromFlex: false,
           date,
           note: dto.note,
@@ -76,13 +83,18 @@ export class TransactionsService {
         throw new BadRequestException('fromWalletId required for expense');
       }
       await this.ensureWalletOwnership(userId, dto.fromWalletId);
+      const category = await this.categoriesService.resolveValidSlug(
+        userId,
+        dto.category,
+        'other',
+      );
 
       const tx = await this.prisma.transaction.create({
         data: {
           userId,
           type: 'expense',
           amount,
-          category: dto.category ?? 'other',
+          category,
           excludeFromFlex: dto.excludeFromFlex ?? false,
           date,
           note: dto.note,
@@ -116,13 +128,19 @@ export class TransactionsService {
         );
       }
 
+      const category = await this.categoriesService.resolveValidSlug(
+        userId,
+        dto.category,
+        'other',
+      );
+
       const tx = await this.prisma.$transaction(async (prisma) => {
         return prisma.transaction.create({
           data: {
             userId,
             type: 'transfer',
             amount,
-            category: dto.category ?? 'other',
+            category,
             excludeFromFlex: false,
             date,
             note: dto.note,

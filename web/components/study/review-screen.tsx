@@ -80,8 +80,10 @@ export function ReviewScreen({
         const res = await api.reviewStudyCard(currentCard.id, rating);
         setProgression(res.progression);
         setSessionReviewed((c) => c + 1);
-        if (res.ankiHabitCompleted) {
-          setAnkiHabitDone(res.ankiHabitCompleted);
+        const completedHabit =
+          res.completionHabitCompleted ?? res.ankiHabitCompleted;
+        if (completedHabit) {
+          setAnkiHabitDone(completedHabit);
         }
         setFlipped(false);
         setQueue((prev) => {

@@ -20,11 +20,11 @@ import {
   isHabitDueOnDate,
   isHabitScheduleDays,
 } from '../habits/habit-schedule.utils';
+import { AreasService } from '../areas/areas.service';
 import { HabitLogsService } from '../habit-logs/habit-logs.service';
 import {
   CreateTaskDto,
   CreateSubtaskDto,
-  type TaskArea,
   type TaskKind,
   type TaskStatus,
   UpdateSubtaskDto,
@@ -71,6 +71,7 @@ export class TasksService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly habitLogsService: HabitLogsService,
+    private readonly areasService: AreasService,
   ) {}
 
   async findForDate(userId: string, dateKey: string) {
@@ -429,6 +430,7 @@ export class TasksService {
 
   async create(userId: string, dto: CreateTaskDto) {
     this.assertDateNotPast(dto.date);
+    const area = await this.areasService.resolveValidSlug(userId, dto.area);
     const date = parseDateKey(dto.date);
     const sortOrder = await this.nextSortOrder(userId, date);
     const task = await this.prisma.task.create({
@@ -439,7 +441,7 @@ export class TasksService {
         date,
         status: 'todo',
         kind: dto.kind ?? 'task',
-        area: dto.area ?? null,
+        area: area ?? null,
         habitId: null,
         sortOrder,
       },
@@ -482,13 +484,18 @@ export class TasksService {
           }
         : {};
 
+    const resolvedArea =
+      dto.area !== undefined
+        ? await this.areasService.resolveValidSlug(userId, dto.area)
+        : undefined;
+
     const updated = await this.prisma.task.update({
       where: { id: task.id },
       data: {
         ...(dto.title !== undefined && { title: dto.title.trim() }),
         ...(nextDetails !== undefined && { details: nextDetails }),
         ...(dto.kind !== undefined && { kind: dto.kind }),
-        ...(dto.area !== undefined && { area: dto.area }),
+        ...(resolvedArea !== undefined && { area: resolvedArea }),
         ...statusUpdate,
       },
       include: {
@@ -984,7 +991,7 @@ export class TasksService {
       date: dateKey,
       status,
       kind: (task.kind as TaskKind) || 'task',
-      area: (task.area as TaskArea | null) ?? null,
+      area: task.area ?? null,
       completed,
       sortOrder: task.sortOrder,
       habitId: task.habitId,

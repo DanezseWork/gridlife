@@ -1,5 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  IsBoolean,
   IsIn,
   IsInt,
   IsNumber,
@@ -7,14 +8,21 @@ import {
   IsString,
   Matches,
   Max,
+  MaxLength,
   Min,
   registerDecorator,
   ValidateIf,
   type ValidationOptions,
 } from 'class-validator';
+import {
+  BUDGET_PERIODS,
+  type BudgetPeriod,
+  isDayOfMonthMarker,
+  isValidIsoDateKey,
+  type PeriodAnchors,
+} from '../../common/budget-period.utils';
 
-const ALLOWED_CURRENCIES = [
-  'PHP',
+export const ALLOWED_CURRENCIES = [
   'USD',
   'EUR',
   'GBP',
@@ -22,6 +30,8 @@ const ALLOWED_CURRENCIES = [
   'AUD',
   'CAD',
   'SGD',
+  'CHF',
+  'PHP',
   'INR',
   'CNY',
   'KRW',
@@ -31,7 +41,6 @@ const ALLOWED_CURRENCIES = [
   'VND',
   'HKD',
   'NZD',
-  'CHF',
 ] as const;
 
 function IsIanaTimezone(validationOptions?: ValidationOptions) {
@@ -75,14 +84,45 @@ function IsPaydaysArray(validationOptions?: ValidationOptions) {
           if (!Array.isArray(value) || value.length < 1 || value.length > 4) {
             return false;
           }
-          return value.every(
-            (item) =>
-              item === 'last' ||
-              (typeof item === 'number' &&
-                Number.isInteger(item) &&
-                item >= 1 &&
-                item <= 31),
-          );
+          return value.every(isDayOfMonthMarker);
+        },
+      },
+    });
+  };
+}
+
+function IsPeriodAnchorsShape(validationOptions?: ValidationOptions) {
+  return function (object: object, propertyName: string) {
+    registerDecorator({
+      name: 'isPeriodAnchorsShape',
+      target: object.constructor,
+      propertyName,
+      options: {
+        message:
+          'periodAnchors must be a day array ([1..31|"last"]), {"anchor":"YYYY-MM-DD"}, or {"weekStart":0..6}',
+        ...validationOptions,
+      },
+      validator: {
+        validate(value: unknown) {
+          if (Array.isArray(value)) {
+            return value.length <= 4 && value.every(isDayOfMonthMarker);
+          }
+          if (typeof value === 'object' && value !== null) {
+            const obj = value as Record<string, unknown>;
+            if ('anchor' in obj) {
+              return isValidIsoDateKey(obj.anchor);
+            }
+            if ('weekStart' in obj) {
+              return (
+                typeof obj.weekStart === 'number' &&
+                Number.isInteger(obj.weekStart) &&
+                obj.weekStart >= 0 &&
+                obj.weekStart <= 6
+              );
+            }
+            return Object.keys(obj).length === 0;
+          }
+          return false;
         },
       },
     });
@@ -90,6 +130,16 @@ function IsPaydaysArray(validationOptions?: ValidationOptions) {
 }
 
 export class UpdateSettingsDto {
+  @ApiPropertyOptional({
+    description: 'Owner display name (nullable)',
+    nullable: true,
+    example: 'Alex',
+  })
+  @ValidateIf((_, value) => value !== null && value !== undefined)
+  @IsString()
+  @MaxLength(80)
+  name?: string | null;
+
   @ApiPropertyOptional({
     description: 'App base theme color (hex)',
     example: '#000000',
@@ -113,7 +163,7 @@ export class UpdateSettingsDto {
   @ApiPropertyOptional({
     enum: ALLOWED_CURRENCIES,
     description: 'Default display currency',
-    example: 'PHP',
+    example: 'USD',
   })
   @IsOptional()
   @IsString()
@@ -122,16 +172,61 @@ export class UpdateSettingsDto {
 
   @ApiPropertyOptional({
     description: 'IANA timezone identifier',
-    example: 'UTC',
+    example: 'Europe/Berlin',
   })
   @IsOptional()
   @IsIanaTimezone()
   timezone?: string;
 
   @ApiPropertyOptional({
-    description: 'Flex spending target per half-month (nullable)',
+    enum: BUDGET_PERIODS,
+    description: 'Spending budget period cadence',
+    example: 'monthly',
+  })
+  @IsOptional()
+  @IsString()
+  @IsIn(BUDGET_PERIODS)
+  budgetPeriod?: BudgetPeriod;
+
+  @ApiPropertyOptional({
+    description:
+      'Period boundary anchors ([d], [d1, d2], {"anchor":"YYYY-MM-DD"}, or {"weekStart":0..6})',
+    example: [1],
+  })
+  @IsOptional()
+  @IsPeriodAnchorsShape()
+  periodAnchors?: PeriodAnchors;
+
+  @ApiPropertyOptional({
+    description: 'Spending budget target per period (nullable)',
     nullable: true,
-    example: 10000,
+    example: 1200,
+  })
+  @ValidateIf((_, value) => value !== null && value !== undefined)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  budgetTarget?: number | null;
+
+  @ApiPropertyOptional({
+    description: 'Label for streak-protecting rest/floor days',
+    example: 'Rest day',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  floorDayLabel?: string;
+
+  @ApiPropertyOptional({
+    description: 'Mark first-run onboarding complete',
+  })
+  @IsOptional()
+  @IsBoolean()
+  completeOnboarding?: boolean;
+
+  // Legacy transition fields (kept until contract PR)
+  @ApiPropertyOptional({
+    description: 'Legacy flex spending target per half-month (nullable)',
+    nullable: true,
   })
   @ValidateIf((_, value) => value !== null && value !== undefined)
   @IsNumber({ maxDecimalPlaces: 2 })
@@ -139,7 +234,7 @@ export class UpdateSettingsDto {
   flexTargetPerHalf?: number | null;
 
   @ApiPropertyOptional({
-    description: 'Monthly payday markers (day numbers 1-31 or "last")',
+    description: 'Legacy monthly payday markers (day numbers 1-31 or "last")',
     example: [15, 'last'],
   })
   @IsOptional()
@@ -149,7 +244,7 @@ export class UpdateSettingsDto {
   @ApiPropertyOptional({
     description: 'Minimum savings balance floor (nullable)',
     nullable: true,
-    example: 50000,
+    example: 10000,
   })
   @ValidateIf((_, value) => value !== null && value !== undefined)
   @IsNumber({ maxDecimalPlaces: 2 })

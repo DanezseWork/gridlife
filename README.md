@@ -18,7 +18,8 @@ Mobile-first habit tracker and personal finance app with a clean, minimal UI. Bu
 Gridlife is a **personal productivity dashboard** — one user, one account, habits + daily tasks + wallets in a single place. It is intentionally:
 
 - **Mobile-first** — bottom tab bar on phones, sidebar on desktop, safe-area aware
-- **Single-user** — no sign-up flow; accounts are seeded or inserted directly
+- **Single-user** — one owner per deployment (no public sign-up once claimed; claim via first-run `/setup` with `SETUP_TOKEN` or `npm run create-owner`)
+- **Zero personal hardcoding** — categories, task areas, daily check-in fields, budget periods, currency, timezone, floor-day label, and deck-completion habits are all per-user data with generic defaults and a skippable onboarding wizard
 - **Self-hosted friendly** — Postgres + API + static/SSR web, deployable for free to Supabase (Postgres) + Vercel (API and web)
 
 Out of scope: multi-tenant accounts, public registration, and shared/collaborative data. An iOS app (Capacitor wrapping this web app, installed with a free Apple ID) is the next planned step; see [docs/ROADMAP.md](docs/ROADMAP.md).
@@ -72,18 +73,20 @@ Archived habits are hidden from the list; there is no restore UI yet.
 - Balance projection API (`week` / `month` / `year` ranges)
 - Overdraft confirmation when expenses exceed wallet balance
 
-### Settings & theming
+### Settings, onboarding & theming
 
+- First-run `/setup` screen (protected by `SETUP_TOKEN`) and CLI `npm run create-owner`, followed by a skippable mobile-first `/onboarding` wizard (profile, currency, timezone, spending budget period/target, wallets with opening balances, categories, task areas, check-in fields, floor-day label, starter habits, and optional SQL fundamentals study pack)
+- Full editors in Settings for **Budget & Locale** (currency, IANA timezone, spending budget period `monthly | semi_monthly | biweekly | weekly | none`, period anchors, spending target, savings floor, default spend wallet, floor-day label), **Categories** (kind, `countsTowardBudget`, reorder, archive), **Task Areas**, and **Check-in Fields** (`integer | decimal | duration | boolean | text | rating`, units, min/max, pace groups)
 - Dark and light mode (with contrast-safe per-habit and per-wallet colors)
 - Theme toggle on the login page; persisted locally and synced to the API on change
 - Logout
 
-> **Note:** The API stores a default `currency` on `UserSettings`, but the Settings UI does not expose it yet. Finance views pick a display currency per session from your wallet currencies.
+### Authentication & hardening
 
-### Authentication
-
-- Email/password login with JWT (7-day expiry by default)
-- Demo account pre-seeded for local development
+- Email/password login with JWT (`7d` expiry by default; `JWT_SECRET` is required in production)
+- Rate-limited `POST /auth/login` and `POST /setup` (`5/min` per client IP via `@nestjs/throttler`; note serverless instances keep separate in-memory counters)
+- Demo credentials shown/prefilled on `/login` only when `NEXT_PUBLIC_DEMO_MODE=true`
+- Swagger served at `/api/docs` only outside production or when `ENABLE_SWAGGER=true`
 - Client-side route protection (`AuthGuard`); token stored in `localStorage`
 
 ## Tech stack
@@ -108,46 +111,56 @@ Archived habits are hidden from the list; there is no restore UI yet.
 | Route | Description |
 |-------|-------------|
 | `/` | Redirects to `/tasks` |
+| `/setup` | First-run owner creation when 0 users exist (requires `SETUP_TOKEN`) |
 | `/login` | Sign in + theme preview |
+| `/onboarding` | Skippable mobile-first onboarding wizard when `settings.onboardedAt` is null |
 | `/habits` | Habit tracking |
-| `/tasks` | Daily tasks + calendar (default landing) |
+| `/tasks` | Daily tasks, check-in card + calendar (default landing) |
 | `/study` | Study plans, phase maps, and FSRS flashcards |
 | `/finance` | Wallets, transactions, charts, planned queue |
-| `/settings` | Theme + logout |
+| `/settings` | Budget & locale, categories, areas, check-in fields, theme + logout |
 
 Mobile uses a fixed bottom tab bar; desktop uses a sticky sidebar. Safe-area insets are respected for notched devices.
 
 ### API modules
 
-All routes except `POST /auth/login` require `Authorization: Bearer <token>`. Responses are wrapped as `{ data, timestamp }`.
+All routes except `GET /health`, `POST /auth/login`, `GET /setup/status`, and `POST /setup` require `Authorization: Bearer <token>`. Responses are wrapped as `{ data, timestamp }`.
 
 | Module | Base path | Highlights |
 |--------|-----------|------------|
-| Auth | `/auth` | Login |
+| Setup | `/setup` | First-run `GET /setup/status` and `POST /setup` (guarded by `SETUP_TOKEN` + 0-user check) |
+| Auth | `/auth` | Rate-limited login (`5/min` per IP) |
 | Users | `/me` | Profile (includes settings snapshot) |
+| Categories | `/categories` | Per-user transaction categories CRUD, reorder, archive (`countsTowardBudget`) |
+| Areas | `/areas` | Per-user task areas CRUD, reorder, archive |
+| Check-ins | `/checkins` | Daily check-in (`values` JSONB + `noSpend` + `floorDay`) and `/checkins/fields` CRUD/reorder |
 | Habits | `/habits` | CRUD, reorder, toggle logs, skip/restore day on task list |
-| Tasks | `/tasks` | Daily list, calendar, subtasks, reorder, add habit, untrack, transfer |
+| Tasks | `/tasks` | Daily list, overdue open loops, calendar, subtasks, reorder, add habit, untrack, transfer |
 | Wallets | `/wallets` | CRUD, computed balances |
-| Transactions | `/transactions` | List + create income/expense/transfer |
+| Transactions | `/transactions` | List + create income/expense/transfer (validated against active categories) |
 | Planned transactions | `/planned-transactions` | Queue, projection, scheduled/recurring, deactivate |
-| Study | `/study` | Study plans, phase unlocking, FSRS flashcard review, Anki/CSV import-export |
-| Settings | `/settings` | Update theme colors and default currency |
+| Study | `/study` | Study plans, structured sessions, FSRS flashcard review (`Deck.completionHabitId`), Anki/CSV import-export |
+| Settings | `/settings` | Theme, currency, timezone, budget period/anchors/target, floor-day label, onboarding completion |
 
-Interactive API docs: http://localhost:3000/api/docs
+Interactive API docs (local dev or `ENABLE_SWAGGER=true`): http://localhost:3000/api/docs
 
 ### Data model
 
 PostgreSQL via Prisma. Core entities:
 
-- **User** — root account; cascades to all owned data
+- **User** — single owner account; cascades to all owned data
+- **Category** — per-user transaction categories (`slug`, `kind`, `countsTowardBudget`, `archivedAt`)
+- **Area** — per-user task areas (`slug`, `archivedAt`)
+- **CheckinField** + **DailyCheckin** — configurable check-in metrics (`integer | decimal | duration | boolean | text | rating`, pace `group`) stored in `DailyCheckin.values` JSONB alongside `noSpend`, `floorDay`, and `notes`
 - **Habit** + **HabitLog** — habits and daily completion counts (`archivedAt` for soft delete, `trackingEnabled` to pause scheduling)
 - **HabitDaySkip** — per-day opt-out from the task list without pausing tracking
-- **Task** + **Subtask** — daily tasks (optionally linked to a habit; `manuallyAdded` for off-schedule habit entries)
-- **Wallet** + **Transaction** — accounts and ledger entries
+- **Task** + **Subtask** — daily tasks (`status`, `kind`, `area`; optionally linked to a habit; `manuallyAdded` for off-schedule habit entries)
+- **Wallet** + **Transaction** — accounts and ledger entries (`USD` default currency unless configured)
 - **PlannedTransaction** + **PlannedOccurrence** — scheduled/recurring rules and materialized occurrences
-- **UserSettings** — base color, accent color, default currency (API only for currency today)
+- **StudyPlan** / **StudyPhase** / **StudySession** / **StudySessionAttempt** / **StudyMaterial** / **Deck** / **Card** / **ReviewLog** — structured study ladders and FSRS spaced repetition (`Deck.completionHabitId` links deck completion to any habit)
+- **UserSettings** — theme colors, currency (`USD` default), timezone, `budgetPeriod` (`monthly | semi_monthly | biweekly | weekly | none`), `periodAnchors`, `budgetTarget`, `savingsFloor`, `defaultSpendWallet`, `floorDayLabel`, and `onboardedAt`
 
-There is no public registration endpoint; users are created via seed or direct database insert.
+There is no public multi-user registration; once the single owner account is created (via `/setup`, `npm run create-owner`, or `prisma:seed` locally), `/setup` is permanently locked.
 
 ## Quick start
 
@@ -206,18 +219,21 @@ Re-running `npm run prisma:seed` deletes and recreates the demo user with sample
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `DATABASE_URL` | `postgresql://postgres:postgres@localhost:5433/gridlife` | PostgreSQL connection string used at runtime (Supabase: pooled URL) |
-| `DIRECT_URL` | `postgresql://postgres:postgres@localhost:5433/gridlife` | Direct connection used by `prisma migrate` (same as `DATABASE_URL` locally) |
-| `JWT_SECRET` | — | JWT signing secret (required) |
+| `DATABASE_URL` | `postgresql://postgres:postgres@localhost:5433/gridlife?schema=gridlife` | PostgreSQL connection string used at runtime (Supabase: pooled URL) |
+| `DIRECT_URL` | `postgresql://postgres:postgres@localhost:5433/gridlife?schema=gridlife` | Direct connection used by `prisma migrate` (same as `DATABASE_URL` locally) |
+| `JWT_SECRET` | — | JWT signing secret (**required in production**; API refuses to boot without it when `NODE_ENV=production` or `VERCEL=1`, and logs a warning if shorter than 32 chars) |
 | `JWT_EXPIRES_IN` | `7d` | Token expiry |
 | `PORT` | `3000` | HTTP listen port |
 | `CORS_ORIGIN` | `http://localhost:3001` | Allowed frontend origins, comma-separated |
+| `SETUP_TOKEN` | — | Optional one-time secret enabling first-run `POST /setup` when 0 users exist (constant-time compared) |
+| `ENABLE_SWAGGER` | `false` | Optional; set `true` to serve `/api/docs` in production |
 
 ### Web (`web/.env.local`)
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `NEXT_PUBLIC_API_URL` | `http://localhost:3000` | Backend API base URL |
+| `NEXT_PUBLIC_DEMO_MODE` | `false` | Optional; set `true` to display and prefill local demo credentials on `/login` |
 
 ## Development scripts
 
@@ -229,6 +245,7 @@ Re-running `npm run prisma:seed` deletes and recreates the demo user with sample
 | `npm run start:prod` | Production (`node dist/main`) |
 | `npm run prisma:migrate` | Run migrations |
 | `npm run prisma:seed` | Seed demo data |
+| `npm run create-owner` | Interactive CLI to create the single owner account (refuses if a user exists) |
 | `npm run prisma:generate` | Regenerate Prisma client |
 | `npm run test` | Unit tests |
 | `npm run lint` | ESLint |
@@ -275,7 +292,9 @@ Everything runs on free tiers.
    DATABASE_URL="<pooled url>" DIRECT_URL="<session url>" npx prisma migrate deploy
    ```
 
-4. Create your user (there is no sign-up endpoint). Either run the seed once (`npm run prisma:seed` with the same env vars; creates the demo user) or insert a user in the Supabase SQL editor with a bcrypt-hashed password.
+4. Claim your single-owner deployment using **either**:
+   - **Web `/setup`**: set a strong `SETUP_TOKEN` env var on the API, open your deployed web app (which automatically redirects to `/setup` while 0 users exist), enter `SETUP_TOKEN` + email + password, and step through `/onboarding` (you can remove `SETUP_TOKEN` afterward).
+   - **CLI**: run `cd api && DATABASE_URL="<pooled url>" DIRECT_URL="<session url>" npm run create-owner` locally to create the owner in Postgres, then sign in and complete `/onboarding`.
 
 **Sharing a Supabase project with another app** (the free plan allows 2 active projects): keep Gridlife in its own Postgres schema by appending `schema=gridlife` to both URLs, e.g. `...:6543/postgres?pgbouncer=true&connection_limit=1&schema=gridlife` and `...:5432/postgres?schema=gridlife`. Prisma then creates its tables (and `_prisma_migrations`) in `gridlife` and never touches `public`.
 
@@ -290,9 +309,11 @@ Free projects pause after 7 days with no database activity. Daily use keeps it a
    |----------|-------|
    | `DATABASE_URL` | Supabase transaction pooler URL (port 6543, `?pgbouncer=true&connection_limit=1`) |
    | `DIRECT_URL` | Supabase session pooler URL (port 5432) |
-   | `JWT_SECRET` | Strong random secret (required) |
+   | `JWT_SECRET` | Strong random secret (32+ chars recommended; required in production) |
    | `CORS_ORIGIN` | Your web URL, e.g. `https://gridlife.vercel.app` (comma-separate extra origins) |
    | `JWT_EXPIRES_IN` | Optional (default `7d`) |
+   | `SETUP_TOKEN` | Optional one-time token to claim a fresh 0-user deployment via `/setup` |
+   | `ENABLE_SWAGGER` | Optional (`true` to expose `/api/docs` in production) |
 
 3. Deploy, then check `GET https://<api-project>.vercel.app/health`.
 

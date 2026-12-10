@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Check } from "lucide-react";
 import {
   Dialog,
@@ -13,10 +13,11 @@ import { Label } from "@/components/ui/label";
 import { ScanlineSkeleton } from "@/components/scanline-skeleton";
 import {
   api,
-  TASK_AREAS,
+  apiPaths,
+  peekCached,
   TASK_KINDS,
+  type Area,
   type AvailableHabit,
-  type TaskArea,
   type TaskKind,
 } from "@/lib/api";
 import { getReadableItemColor } from "@/lib/color-utils";
@@ -28,7 +29,7 @@ export interface NewTaskForm {
   title: string;
   details: string;
   kind: TaskKind;
-  area: TaskArea | null;
+  area: string | null;
 }
 
 type AddMode = "task" | "habit";
@@ -37,6 +38,7 @@ interface AddTaskDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   date: string;
+  areas?: Area[];
   onCreateTask: (form: NewTaskForm) => Promise<void>;
   onCreateHabit: (habitId: string) => Promise<void>;
 }
@@ -103,11 +105,13 @@ function HabitOptionRow({
 
 function AddTaskDialogBody({
   date,
+  initialAreas,
   onClose,
   onCreateTask,
   onCreateHabit,
 }: {
   date: string;
+  initialAreas?: Area[];
   onClose: () => void;
   onCreateTask: (form: NewTaskForm) => Promise<void>;
   onCreateHabit: (habitId: string) => Promise<void>;
@@ -116,11 +120,27 @@ function AddTaskDialogBody({
   const [title, setTitle] = useState("");
   const [details, setDetails] = useState("");
   const [kind, setKind] = useState<TaskKind>("task");
-  const [area, setArea] = useState<TaskArea | null>(null);
+  const [area, setArea] = useState<string | null>(null);
+  const [areas, setAreas] = useState<Area[]>(
+    () => initialAreas ?? peekCached<Area[]>(apiPaths.areas) ?? [],
+  );
   const [habits, setHabits] = useState<AvailableHabit[]>([]);
   const [loadingHabits, setLoadingHabits] = useState(false);
   const [selectedHabitId, setSelectedHabitId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .getAreas()
+      .then((list) => {
+        if (active) setAreas(list);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   function handleSelectMode(nextMode: AddMode) {
     setMode(nextMode);
@@ -222,38 +242,40 @@ function AddTaskDialogBody({
             </div>
           </div>
 
-          <div className="space-y-2">
-            <Label>Area (optional)</Label>
-            <div className="flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                onClick={() => setArea(null)}
-                className={cn(
-                  "min-h-8 rounded-lg border px-2.5 py-1 text-xs transition-colors",
-                  area === null
-                    ? "chip-active"
-                    : "border-[var(--color-border)] opacity-70 hover:opacity-100",
-                )}
-              >
-                None
-              </button>
-              {TASK_AREAS.map((option) => (
+          {areas.length > 0 && (
+            <div className="space-y-2">
+              <Label>Area (optional)</Label>
+              <div className="flex flex-wrap gap-1.5">
                 <button
-                  key={option}
                   type="button"
-                  onClick={() => setArea(option)}
+                  onClick={() => setArea(null)}
                   className={cn(
-                    "min-h-8 rounded-lg border px-2.5 py-1 text-xs capitalize transition-colors",
-                    area === option
+                    "min-h-8 rounded-lg border px-2.5 py-1 text-xs transition-colors",
+                    area === null
                       ? "chip-active"
                       : "border-[var(--color-border)] opacity-70 hover:opacity-100",
                   )}
                 >
-                  {option}
+                  None
                 </button>
-              ))}
+                {areas.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setArea(item.slug)}
+                    className={cn(
+                      "min-h-8 rounded-lg border px-2.5 py-1 text-xs transition-colors",
+                      area === item.slug
+                        ? "chip-active"
+                        : "border-[var(--color-border)] opacity-70 hover:opacity-100",
+                    )}
+                  >
+                    {item.name}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
 
           <div className="space-y-2">
             <Label htmlFor="task-details">Details (optional)</Label>
@@ -327,6 +349,7 @@ export function AddTaskDialog({
   open,
   onOpenChange,
   date,
+  areas,
   onCreateTask,
   onCreateHabit,
 }: AddTaskDialogProps) {
@@ -340,6 +363,7 @@ export function AddTaskDialog({
           <AddTaskDialogBody
             key={date}
             date={date}
+            initialAreas={areas}
             onClose={() => onOpenChange(false)}
             onCreateTask={onCreateTask}
             onCreateHabit={onCreateHabit}
