@@ -33,43 +33,58 @@ export function NetworkTotals({ wallets }: NetworkTotalsProps) {
     [totals],
   );
   const [view, setView] = useState<NetworkView>("split");
-  const [targetCurrency, setTargetCurrency] = useState<CurrencyCode>(
+  const [selectedCurrency, setSelectedCurrency] = useState<CurrencyCode>(
     () => presentCurrencies[0] ?? DEFAULT_CURRENCY,
   );
-  const [rates, setRates] = useState<ExchangeRates | null>(null);
-  const [ratesLoading, setRatesLoading] = useState(false);
-  const [ratesError, setRatesError] = useState<string | null>(null);
+  const targetCurrency: CurrencyCode = presentCurrencies.includes(
+    selectedCurrency,
+  )
+    ? selectedCurrency
+    : (presentCurrencies[0] ?? DEFAULT_CURRENCY);
+
+  const [rateState, setRateState] = useState<{
+    currency: CurrencyCode | null;
+    rates: ExchangeRates | null;
+    error: string | null;
+  }>({
+    currency: null,
+    rates: null,
+    error: null,
+  });
 
   const canCombine = totals.length > 1;
-
-  useEffect(() => {
-    if (presentCurrencies.includes(targetCurrency)) return;
-    setTargetCurrency(presentCurrencies[0] ?? DEFAULT_CURRENCY);
-  }, [presentCurrencies, targetCurrency]);
+  const activeRateMatch = rateState.currency === targetCurrency;
+  const rates = activeRateMatch ? rateState.rates : null;
+  const ratesError = activeRateMatch ? rateState.error : null;
+  const ratesLoading =
+    view === "combined" && canCombine && !activeRateMatch;
 
   useEffect(() => {
     if (view !== "combined" || !canCombine) return;
 
     let cancelled = false;
-    setRatesLoading(true);
-    setRatesError(null);
 
     fetchExchangeRates(targetCurrency)
       .then((nextRates) => {
-        if (!cancelled) setRates(nextRates);
+        if (!cancelled) {
+          setRateState({
+            currency: targetCurrency,
+            rates: nextRates,
+            error: null,
+          });
+        }
       })
       .catch((error: unknown) => {
         if (!cancelled) {
-          setRates(null);
-          setRatesError(
-            error instanceof Error
-              ? error.message
-              : "Could not load exchange rates",
-          );
+          setRateState({
+            currency: targetCurrency,
+            rates: null,
+            error:
+              error instanceof Error
+                ? error.message
+                : "Could not load exchange rates",
+          });
         }
-      })
-      .finally(() => {
-        if (!cancelled) setRatesLoading(false);
       });
 
     return () => {
@@ -170,7 +185,7 @@ export function NetworkTotals({ wallets }: NetworkTotalsProps) {
                 <p className="text-xs opacity-60 sm:text-sm">Display total in</p>
                 <CurrencyPicker
                   value={targetCurrency}
-                  onChange={setTargetCurrency}
+                  onChange={setSelectedCurrency}
                   currencies={presentCurrencies}
                   disabled={ratesLoading}
                   className="w-full sm:w-auto"

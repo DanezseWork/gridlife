@@ -5,10 +5,7 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
-import {
-  isLoggableHabitDateKey,
-  parseDateKey,
-} from '../common/date.utils';
+import { isLoggableHabitDateKey, parseDateKey } from '../common/date.utils';
 import type { HabitFrequency } from '../habits/habit-schedule.types';
 import {
   habitAnchorDateKey,
@@ -65,7 +62,9 @@ export class HabitLogsService {
       });
 
       if (!manualTask?.manuallyAdded) {
-        throw new BadRequestException('This habit is not scheduled for that day');
+        throw new BadRequestException(
+          'This habit is not scheduled for that day',
+        );
       }
     }
 

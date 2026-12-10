@@ -3,7 +3,7 @@
 import { SelectPicker } from "@/components/select-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import type { BudgetPeriod, PaydayMarker, PeriodAnchors } from "@/lib/api";
+import type { BudgetPeriod, DayOfMonthMarker, PeriodAnchors } from "@/lib/api";
 import { getTodayKey } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 
@@ -80,7 +80,7 @@ export function initBudgetDraft(input?: {
   };
 }
 
-function parseDayMarker(raw: string): PaydayMarker | null {
+function parseDayMarker(raw: string): DayOfMonthMarker | null {
   const trimmed = raw.trim().toLowerCase();
   if (trimmed === "last") return "last";
   if (!/^\d+$/.test(trimmed)) return null;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { createElement, useState } from "react";
 import { Check, GripVertical, Pencil, Plus, Trash2, X, ArrowRight, EyeOff } from "lucide-react";
 import { EditTaskDialog, type EditTaskForm } from "@/components/edit-task-dialog";
 import { TaskMetaChips } from "@/components/task-meta-chips";
@@ -211,7 +211,6 @@ export function TaskListItem({
   readOnly = false,
 }: TaskListItemProps) {
   const mode = useThemeStore((state) => state.mode);
-  const HabitIcon = task.habit ? getHabitIconComponent(task.habit.icon) : null;
   const habitColor = task.habit
     ? getReadableItemColor(task.habit.color, mode)
     : null;
@@ -385,7 +384,7 @@ export function TaskListItem({
 
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            {HabitIcon && habitColor && (
+            {task.habit && habitColor && (
               <span
                 className="flex h-5 w-5 shrink-0 items-center justify-center rounded"
                 style={{
@@ -393,7 +392,9 @@ export function TaskListItem({
                   color: habitColor,
                 }}
               >
-                <HabitIcon className="h-3 w-3" />
+                {createElement(getHabitIconComponent(task.habit.icon), {
+                  className: "h-3 w-3",
+                })}
               </span>
             )}
             <h3

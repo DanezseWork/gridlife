@@ -73,7 +73,8 @@ export class CreateHabitDto {
   frequency?: HabitFrequency;
 
   @ApiPropertyOptional({
-    description: 'Required when frequency is weekly. 0=Sunday through 6=Saturday.',
+    description:
+      'Required when frequency is weekly. 0=Sunday through 6=Saturday.',
     type: [Number],
     example: [1, 3, 5],
   })

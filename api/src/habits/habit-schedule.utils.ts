@@ -4,11 +4,7 @@ import {
   parseDateKey,
   todayDateKey,
 } from '../common/date.utils';
-import type {
-  HabitCustomSchedule,
-  HabitFrequency,
-  HabitScheduleDays,
-} from './habit-schedule.types';
+import type { HabitFrequency, HabitScheduleDays } from './habit-schedule.types';
 
 const WEEKDAY_LABELS = [
   'Sun',

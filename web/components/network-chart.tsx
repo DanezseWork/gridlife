@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { HoloCard } from "@/components/holo-card";
 import type { Transaction, Wallet } from "@/lib/api";
-import { formatMoney, type CurrencyCode } from "@/lib/currencies";
+import { formatMoney } from "@/lib/currencies";
 import {
   computeNetworkHistory,
   getActiveCurrencies,

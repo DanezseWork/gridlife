@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { createElement, useState } from "react";
 import { Minus, Plus, Trash2 } from "lucide-react";
 import {
   Dialog,
@@ -113,22 +113,60 @@ export function AddHabitDialog({
 }: AddHabitDialogProps) {
   const mode = useThemeStore((state) => state.mode);
   const isEditing = habit != null;
-  const [form, setForm] = useState<NewHabitForm>(defaultForm(defaultColor));
+  const dialogKey = `${open ? "open" : "closed"}:${habit?.id ?? "new"}:${defaultColor}`;
+  const [formState, setFormState] = useState<{
+    key: string;
+    form: NewHabitForm;
+    confirmDelete: boolean;
+  }>(() => ({
+    key: dialogKey,
+    form: habit ? formFromHabit(habit) : defaultForm(defaultColor),
+    confirmDelete: false,
+  }));
+
+  const form =
+    formState.key === dialogKey
+      ? formState.form
+      : habit
+        ? formFromHabit(habit)
+        : defaultForm(defaultColor);
+  const confirmDelete =
+    formState.key === dialogKey ? formState.confirmDelete : false;
+
+  function setForm(
+    updater: NewHabitForm | ((current: NewHabitForm) => NewHabitForm),
+  ) {
+    setFormState((prev) => {
+      const base =
+        prev.key === dialogKey
+          ? prev.form
+          : habit
+            ? formFromHabit(habit)
+            : defaultForm(defaultColor);
+      const nextForm = typeof updater === "function" ? updater(base) : updater;
+      return {
+        key: dialogKey,
+        form: nextForm,
+        confirmDelete: prev.key === dialogKey ? prev.confirmDelete : false,
+      };
+    });
+  }
+
+  function setConfirmDelete(next: boolean) {
+    setFormState((prev) => ({
+      key: dialogKey,
+      form:
+        prev.key === dialogKey
+          ? prev.form
+          : habit
+            ? formFromHabit(habit)
+            : defaultForm(defaultColor),
+      confirmDelete: next,
+    }));
+  }
+
   const [submitting, setSubmitting] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-
-  useEffect(() => {
-    if (!open) {
-      setConfirmDelete(false);
-      return;
-    }
-    if (habit) {
-      setForm(formFromHabit(habit));
-    } else {
-      setForm(defaultForm(defaultColor));
-    }
-  }, [open, defaultColor, habit]);
 
   function handleFrequencyChange(frequency: HabitFrequency) {
     const scheduleDays = defaultScheduleDays(frequency);
@@ -175,7 +213,6 @@ export function AddHabitDialog({
     }
   }
 
-  const PreviewIcon = getHabitIconComponent(form.icon);
   const previewScheduleDays = buildHabitScheduleDays(
     form.frequency,
     form.weeklyDays,
@@ -228,7 +265,10 @@ export function AddHabitDialog({
                 background: `color-mix(in srgb, ${displayColor} 16%, transparent)`,
               }}
             >
-              <PreviewIcon className="h-5 w-5" style={{ color: displayColor }} />
+              {createElement(getHabitIconComponent(form.icon), {
+                className: "h-5 w-5",
+                style: { color: displayColor },
+              })}
             </div>
             <div className="min-w-0">
               <p className="truncate font-medium">

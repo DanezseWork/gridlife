@@ -28,7 +28,10 @@ export class HabitsController {
 
   @Get()
   @ApiOperation({ summary: 'List active habits with logs and streaks' })
-  @ApiWrappedOkResponse('Habit list', { type: 'array', items: { type: 'object' } })
+  @ApiWrappedOkResponse('Habit list', {
+    type: 'array',
+    items: { type: 'object' },
+  })
   findAll(@CurrentUser() user: AuthUser) {
     return this.habitsService.findAll(user.id);
   }
@@ -85,7 +88,10 @@ export class HabitsController {
 
   @Post(':id/skip-day')
   @ApiOperation({ summary: 'Remove a habit from a day on the task list' })
-  @ApiWrappedOkResponse('Habit skipped for the day', { type: 'null', nullable: true })
+  @ApiWrappedOkResponse('Habit skipped for the day', {
+    type: 'null',
+    nullable: true,
+  })
   skipDay(
     @CurrentUser() user: AuthUser,
     @Param('id') id: string,
@@ -96,7 +102,10 @@ export class HabitsController {
 
   @Post(':id/restore-day')
   @ApiOperation({ summary: 'Restore a habit to a day on the task list' })
-  @ApiWrappedOkResponse('Habit restored for the day', { type: 'null', nullable: true })
+  @ApiWrappedOkResponse('Habit restored for the day', {
+    type: 'null',
+    nullable: true,
+  })
   restoreDay(
     @CurrentUser() user: AuthUser,
     @Param('id') id: string,

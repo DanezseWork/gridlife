@@ -275,8 +275,44 @@ export default function FinancePage() {
   }, [category, categoryOptions, txType]);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    let cancelled = false;
+    const hadCached = hasCachedFinanceData();
+    Promise.all([
+      api.getWallets(),
+      api.getTransactions(),
+      api.getPlannedQueue(),
+      api.getCategories().catch(() => [] as Category[]),
+    ])
+      .then(([w, t, queue, cats]) => {
+        if (cancelled) return;
+        setWallets(w);
+        setTransactions(t);
+        setPlannedQueue(queue);
+        if (cats.length > 0) {
+          setCategories(cats);
+        }
+        setEditingWallet((current) =>
+          current ? w.find((wallet) => wallet.id === current.id) ?? null : null,
+        );
+        if (w.length > 0) setFromWalletId((current) => current || w[0].id);
+        if (w.length > 1) setToWalletId((current) => current || w[1].id);
+      })
+      .catch((error) => {
+        if (!cancelled && !hadCached) {
+          setLoadError(
+            error instanceof ApiError
+              ? error.message
+              : "Failed to load finance data",
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   async function handleCreateTransaction() {
     setSubmitting(true);

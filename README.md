@@ -1,186 +1,83 @@
 # Gridlife
 
-Mobile-first habit tracker and personal finance app with a clean, minimal UI. Built as a monorepo with a NestJS REST API and a Next.js frontend.
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**Live:** web https://gridlife-rho.vercel.app · API https://gridlife-api.vercel.app (Supabase Postgres, Vercel Hobby).
+Gridlife is a mobile-first, self-hostable personal dashboard that unifies daily tasks, habit streaks, structured spaced-repetition study, customizable daily check-ins, and multi-currency personal finance in a single clean interface. Designed for **one owner per deployment**, it runs completely on free tiers (Supabase Postgres + two Vercel Hobby projects) with zero hardcoded personal categories, metrics, or paid third-party APIs.
 
-## Docs
+---
 
-| Doc | Read it for |
-|-----|-------------|
-| [AGENTS.md](AGENTS.md) | Rules for AI coding agents working in this repo |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Production setup, data flow, behaviors that are easy to miss |
-| [docs/DECISIONS.md](docs/DECISIONS.md) | What was decided and why (hosting, schema, iOS approach, performance) |
-| [docs/ROADMAP.md](docs/ROADMAP.md) | Done, next (iOS app), known gaps |
+## Screenshots
 
-## Scope
+Screenshots live in [`docs/screenshots/`](docs/screenshots/README.md). To generate and add screenshots locally:
 
-Gridlife is a **personal productivity dashboard** — one user, one account, habits + daily tasks + wallets in a single place. It is intentionally:
+1. Start local Postgres and seed the fake demo dataset (`npm run prisma:seed` in `api/`).
+2. Run both `api` and `web` (optionally with `NEXT_PUBLIC_DEMO_MODE=true` in `web/.env.local`).
+3. Capture mobile (`390×844`) and desktop (`1440×900`) views in Dark and Light mode using the filenames listed in [`docs/screenshots/README.md`](docs/screenshots/README.md), then embed them here.
 
-- **Mobile-first** — bottom tab bar on phones, sidebar on desktop, safe-area aware
-- **Single-user** — one owner per deployment (no public sign-up once claimed; claim via first-run `/setup` with `SETUP_TOKEN` or `npm run create-owner`)
-- **Zero personal hardcoding** — categories, task areas, daily check-in fields, budget periods, currency, timezone, floor-day label, and deck-completion habits are all per-user data with generic defaults and a skippable onboarding wizard
-- **Self-hosted friendly** — Postgres + API + static/SSR web, deployable for free to Supabase (Postgres) + Vercel (API and web)
-
-Out of scope: multi-tenant accounts, public registration, and shared/collaborative data. An iOS app (Capacitor wrapping this web app, installed with a free Apple ID) is the next planned step; see [docs/ROADMAP.md](docs/ROADMAP.md).
+---
 
 ## Features
 
-### Habits
-
-- Create, edit, soft-delete (archive), and drag-and-drop reorder habits
-- Flexible schedules: daily, weekly, monthly, yearly, or custom interval
-- Multi-count targets (e.g. drink water 8× per day) with tap-to-increment
-- GitHub-style contribution grid with responsive history (8–52 weeks by viewport)
-- Streak tracking and per-habit calendar history dialog
-- **Track toggle** per habit — when off, the habit is paused (history kept, nothing due or on Tasks)
-- Toggle today’s completion from the habit card, calendar dialog, or linked tasks on the Tasks page
-- **Tasks integration** — tracked habits appear on the daily task list on scheduled days
-- **Per-day controls** in the calendar dialog:
-  - **Track today** — add a habit to today’s task list (restore a skipped day or add an off-schedule day)
-  - **Skip / untrack** — remove a habit from today or a future day without pausing tracking globally
-  - Grid shows skipped days (striped) and manually added days (dashed outline)
-- Custom color and icon per habit (100 Lucide-style icons)
-
-Archived habits are hidden from the list; there is no restore UI yet.
-
 ### Tasks
+- Date-scoped daily task list with **todo / doing / done / dropped** statuses, **task / decision / waiting** kinds, subtasks, and drag-and-drop ordering
+- User-defined **Task Areas** (create, color-code, reorder, archive)
+- Actionable **Overdue** open-loop section (complete, move to today, or drop with a one-line reason)
+- Automatic daily task entries synced from active habits, plus one-tap per-day habit add or untrack
+- Monthly completion calendar heatmap
 
-- Daily task list scoped to a selected date
-- Month calendar heatmap showing completion per day (includes habits and standalone tasks)
-- Standalone tasks with title, details, and subtasks
-- Create, edit, delete, and drag-and-drop reorder (incomplete tasks only)
-- **Add task or habit** — the + dialog lets you create a standalone task or pick a tracked habit not already on that day
-- Habit-linked tasks auto-generated from habit schedules when tracking is on
-- **Manually added habits** — add a tracked habit to any today/future day, even when it is not scheduled
-- **Untrack habit** — remove a habit from today or a future day (eye-off); tracking stays on globally
-- **Transfer to today** — move an incomplete standalone task from yesterday to today
-- Dates older than yesterday are read-only; habit tasks can be toggled for today or yesterday
-- Parent tasks require all subtasks complete before marking done
+### Habits
+- Flexible schedules: daily, weekly (`Sun–Sat`), monthly (`1–31`), yearly (`month/day`), or custom `N`-day intervals
+- Single-tap and multi-count daily targets (e.g., `8×` water glasses) with streak tracking
+- Responsive GitHub-style contribution heatmap (`8–52` weeks by viewport) and per-habit calendar dialog
+- Global **Track** pause toggle plus per-day skip (striped) and off-schedule manual add (dashed)
+- 100 Lucide icons and contrast-safe per-habit colors across Dark and Light themes
 
-### Finance
+### Finance & Budget Periods
+- Multi-currency wallets (18 ISO currencies, 10 icons) with balances computed directly from transactions
+- Split-by-currency and live FX-converted combined network totals ([open.er-api.com](https://open.er-api.com) in the browser)
+- User-defined **Categories** (`expense | income | both`, `countsTowardBudget`, reorder, archive)
+- Configurable discretionary **Spending Budget Periods** (`monthly`, `semi_monthly`, `biweekly`, `weekly`, or `none`) with customizable period anchors, spending target, savings floor, `excludeFromFlex` overrides, and `0`-amount covered expense notes
+- **Planned transactions** (one-off scheduled and recurring weekly/monthly/yearly rules) that auto-materialize on due dates and drive historical + projected balance charts
 
-- Multiple wallets with per-wallet currency, color, and icon (18 currencies, 10 wallet icons)
-- Income, expense, and transfer transactions with full transaction history
-- Create, edit, and delete wallets
-- Computed wallet balances (SQL aggregation on the API)
-- Network totals: split-by-currency or combined view with live FX conversion ([open.er-api.com](https://open.er-api.com))
-- Historical balance chart and projected balance chart from planned transactions
-- Planned transactions:
-  - **Scheduled** — one-off future date
-  - **Recurring** — weekly, monthly, or yearly with flexible schedule days
-- Upcoming queue view; deactivate plans from the UI; due plans auto-materialize into real transactions on read
-- Balance projection API (`week` / `month` / `year` ranges)
-- Overdraft confirmation when expenses exceed wallet balance
+### Daily Check-in
+- Custom per-user **Check-in Fields** (`integer`, `decimal`, `duration` as `mm:ss`, `boolean`, `text`, `rating` `1–5`, units, min/max) stored in JSONB
+- Automatic live pace badges (e.g., `5:12 /km` or `/mi`) whenever a distance field and a duration field share a `group` name
+- Built-in **No spend** toggle (`spendingLogged` derived from transactions or `noSpend`), customizable streak-protecting **Rest / Floor day** toggle (`floorDayLabel`), notes, and a read-only `"Study: <session>"` badge derived automatically from finished study attempts
 
-### Settings, onboarding & theming
+### Study (Structured Sessions v2 & Server-Side FSRS)
+- **Study Plans** with ordered **Phases** and sequential unlocking
+- Evidence-based **Structured Sessions** (`build`, `rebuild`, `explain`, `checkpoint`) backed by a full-screen resumable **Session Runner**: warm-up retrieval + interleaved deck cards, timed steps with hints and honest AI-use toggle, deliverable-gated reference solutions, `0–2` (*Not yet / With help / Solo*) rubric self-assessment, and `≥ 80%` Solo boss checkpoint gating ([`docs/STUDY_SESSIONS.md`](docs/STUDY_SESSIONS.md))
+- Zero-API authoring via **Copy AI prompt → Import JSON**, reusable **Materials Library**, and portable JSON **Plan Packs** ([`examples/study-packs/sql-fundamentals.json`](examples/study-packs/sql-fundamentals.json))
+- Server-side **FSRS** (`ts-fsrs`) flashcard decks with daily `newPerDay` limits (due reviews first), Anki plain-text (`.txt`) and `.csv` import/export, `Deck.completionHabitId` and `StudyPlan.linkedHabitId` auto-completion hooks, and derived XP / level / streak progression
 
-- First-run `/setup` screen (protected by `SETUP_TOKEN`) and CLI `npm run create-owner`, followed by a skippable mobile-first `/onboarding` wizard (profile, currency, timezone, spending budget period/target, wallets with opening balances, categories, task areas, check-in fields, floor-day label, starter habits, and optional SQL fundamentals study pack)
-- Full editors in Settings for **Budget & Locale** (currency, IANA timezone, spending budget period `monthly | semi_monthly | biweekly | weekly | none`, period anchors, spending target, savings floor, default spend wallet, floor-day label), **Categories** (kind, `countsTowardBudget`, reorder, archive), **Task Areas**, and **Check-in Fields** (`integer | decimal | duration | boolean | text | rating`, units, min/max, pace groups)
-- Dark and light mode (with contrast-safe per-habit and per-wallet colors)
-- Theme toggle on the login page; persisted locally and synced to the API on change
-- Logout
+---
 
-### Authentication & hardening
+## Self-Host in 15 Minutes
 
-- Email/password login with JWT (`7d` expiry by default; `JWT_SECRET` is required in production)
-- Rate-limited `POST /auth/login` and `POST /setup` (`5/min` per client IP via `@nestjs/throttler`; note serverless instances keep separate in-memory counters)
-- Demo credentials shown/prefilled on `/login` only when `NEXT_PUBLIC_DEMO_MODE=true`
-- Swagger served at `/api/docs` only outside production or when `ENABLE_SWAGGER=true`
-- Client-side route protection (`AuthGuard`); token stored in `localStorage`
+Gridlife deploys cleanly on free tiers with **one owner per instance**:
 
-## Tech stack
+1. **Supabase (Free)** — Create a Postgres project, grab the Transaction (`6543`) and Session (`5432`) pooler URLs, append `schema=gridlife` to **both**, keep `gridlife` unexposed from the Supabase Data API, and run `npx prisma migrate deploy`.
+2. **Vercel API (Hobby)** — Import this repo with Root Directory `api`, set `DATABASE_URL`, `DIRECT_URL`, `JWT_SECRET`, `CORS_ORIGIN`, and a temporary `SETUP_TOKEN`, and set the **Function Region** to match your database region.
+3. **Vercel Web (Hobby)** — Import this repo with Root Directory `web` and set `NEXT_PUBLIC_API_URL` to your deployed API URL.
+4. **Claim & Onboard** — Open your web URL (which redirects to `/setup`), claim the single owner account with `SETUP_TOKEN`, step through `/onboarding`, and remove `SETUP_TOKEN`.
 
-| Layer | Stack |
-|-------|-------|
-| **API** | NestJS 11, Prisma 6, PostgreSQL, Passport JWT, class-validator, Swagger |
-| **Web** | Next.js 16 (App Router), React 19, Tailwind CSS 4, shadcn/ui, Zustand, Framer Motion, `@dnd-kit` |
-| **Infra** | Local: Docker Compose (Postgres 16 + Adminer). Production: Supabase Postgres + Vercel |
+Full step-by-step instructions, upgrade workflow, and free-tier limits: **[`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md)**.
 
-## Architecture
+---
 
-```
-/gridlife
-  /api          ← NestJS REST API (port 3000)
-  /web          ← Next.js frontend (port 3001)
-  docker-compose.yml
-```
-
-### Web routes
-
-| Route | Description |
-|-------|-------------|
-| `/` | Redirects to `/tasks` |
-| `/setup` | First-run owner creation when 0 users exist (requires `SETUP_TOKEN`) |
-| `/login` | Sign in + theme preview |
-| `/onboarding` | Skippable mobile-first onboarding wizard when `settings.onboardedAt` is null |
-| `/habits` | Habit tracking |
-| `/tasks` | Daily tasks, check-in card + calendar (default landing) |
-| `/study` | Study plans, phase maps, and FSRS flashcards |
-| `/finance` | Wallets, transactions, charts, planned queue |
-| `/settings` | Budget & locale, categories, areas, check-in fields, theme + logout |
-
-Mobile uses a fixed bottom tab bar; desktop uses a sticky sidebar. Safe-area insets are respected for notched devices.
-
-### API modules
-
-All routes except `GET /health`, `POST /auth/login`, `GET /setup/status`, and `POST /setup` require `Authorization: Bearer <token>`. Responses are wrapped as `{ data, timestamp }`.
-
-| Module | Base path | Highlights |
-|--------|-----------|------------|
-| Setup | `/setup` | First-run `GET /setup/status` and `POST /setup` (guarded by `SETUP_TOKEN` + 0-user check) |
-| Auth | `/auth` | Rate-limited login (`5/min` per IP) |
-| Users | `/me` | Profile (includes settings snapshot) |
-| Categories | `/categories` | Per-user transaction categories CRUD, reorder, archive (`countsTowardBudget`) |
-| Areas | `/areas` | Per-user task areas CRUD, reorder, archive |
-| Check-ins | `/checkins` | Daily check-in (`values` JSONB + `noSpend` + `floorDay`) and `/checkins/fields` CRUD/reorder |
-| Habits | `/habits` | CRUD, reorder, toggle logs, skip/restore day on task list |
-| Tasks | `/tasks` | Daily list, overdue open loops, calendar, subtasks, reorder, add habit, untrack, transfer |
-| Wallets | `/wallets` | CRUD, computed balances |
-| Transactions | `/transactions` | List + create income/expense/transfer (validated against active categories) |
-| Planned transactions | `/planned-transactions` | Queue, projection, scheduled/recurring, deactivate |
-| Study | `/study` | Study plans, structured sessions, FSRS flashcard review (`Deck.completionHabitId`), Anki/CSV import-export |
-| Settings | `/settings` | Theme, currency, timezone, budget period/anchors/target, floor-day label, onboarding completion |
-
-Interactive API docs (local dev or `ENABLE_SWAGGER=true`): http://localhost:3000/api/docs
-
-### Data model
-
-PostgreSQL via Prisma. Core entities:
-
-- **User** — single owner account; cascades to all owned data
-- **Category** — per-user transaction categories (`slug`, `kind`, `countsTowardBudget`, `archivedAt`)
-- **Area** — per-user task areas (`slug`, `archivedAt`)
-- **CheckinField** + **DailyCheckin** — configurable check-in metrics (`integer | decimal | duration | boolean | text | rating`, pace `group`) stored in `DailyCheckin.values` JSONB alongside `noSpend`, `floorDay`, and `notes`
-- **Habit** + **HabitLog** — habits and daily completion counts (`archivedAt` for soft delete, `trackingEnabled` to pause scheduling)
-- **HabitDaySkip** — per-day opt-out from the task list without pausing tracking
-- **Task** + **Subtask** — daily tasks (`status`, `kind`, `area`; optionally linked to a habit; `manuallyAdded` for off-schedule habit entries)
-- **Wallet** + **Transaction** — accounts and ledger entries (`USD` default currency unless configured)
-- **PlannedTransaction** + **PlannedOccurrence** — scheduled/recurring rules and materialized occurrences
-- **StudyPlan** / **StudyPhase** / **StudySession** / **StudySessionAttempt** / **StudyMaterial** / **Deck** / **Card** / **ReviewLog** — structured study ladders and FSRS spaced repetition (`Deck.completionHabitId` links deck completion to any habit)
-- **UserSettings** — theme colors, currency (`USD` default), timezone, `budgetPeriod` (`monthly | semi_monthly | biweekly | weekly | none`), `periodAnchors`, `budgetTarget`, `savingsFloor`, `defaultSpendWallet`, `floorDayLabel`, and `onboardedAt`
-
-There is no public multi-user registration; once the single owner account is created (via `/setup`, `npm run create-owner`, or `prisma:seed` locally), `/setup` is permanently locked.
-
-## Quick start
+## Local Quickstart
 
 ### Prerequisites
+- Node.js `20+`
+- Docker (for local PostgreSQL 16 on port `5433`)
 
-- Node.js 20+
-- Docker (for Postgres)
-
-### 1. Database
-
+### 1. Start PostgreSQL
 ```bash
 docker compose up -d
 ```
+PostgreSQL listens on `localhost:5433` (Adminer DB UI at `http://localhost:8080`).
 
-Postgres runs on **port 5433** (mapped to avoid conflicts with a local Postgres install).
-
-Adminer (DB UI): http://localhost:8080
-
-### 2. API
-
+### 2. Set up & start the API (`http://localhost:3000`)
 ```bash
 cd api
 cp .env.example .env
@@ -189,12 +86,9 @@ npm run prisma:migrate
 npm run prisma:seed
 npm run start:dev
 ```
+Interactive Swagger docs (enabled automatically outside production): `http://localhost:3000/api/docs`
 
-- API: http://localhost:3000
-- Swagger: http://localhost:3000/api/docs
-
-### 3. Web
-
+### 3. Set up & start the Web app (`http://localhost:3001`)
 ```bash
 cd web
 cp .env.example .env.local
@@ -202,141 +96,43 @@ npm install
 npm run dev
 ```
 
-Web: http://localhost:3001
+### Demo login (local seed)
+`npm run prisma:seed` creates a fake demo account:
+- **Email:** `demo@example.com`
+- **Password:** `password123`
 
-### Demo login
+> **Tip:** Demo credentials are only displayed and prefilled on `/login` when `NEXT_PUBLIC_DEMO_MODE=true` is set in `web/.env.local`. Never enable `NEXT_PUBLIC_DEMO_MODE` or run `prisma:seed` against a production deployment.
 
-| Field | Value |
-|-------|-------|
-| Email | `demo@gridlife.app` |
-| Password | `password123` |
+---
 
-Re-running `npm run prisma:seed` deletes and recreates the demo user with sample habits (including completion history), tasks, wallets, transactions, and planned rules. `deploy:prepare` (migrate + seed) is not run automatically on Vercel; run it manually only if you want the demo account reset.
+## Tech Stack
 
-## Environment variables
+| Layer | Technology |
+|-------|------------|
+| **Web (`web/`)** | Next.js 16 (App Router, client-rendered app shell), React 19, TypeScript, Tailwind CSS 4, shadcn/ui (`@base-ui/react`), Zustand, Framer Motion, `@dnd-kit` |
+| **API (`api/`)** | NestJS 11, Prisma 6, Passport JWT, `class-validator`, `@nestjs/throttler`, Swagger, `ts-fsrs`, `bcrypt` |
+| **Database** | PostgreSQL 16 (`gridlife` schema + optional PL/pgSQL assistant interface) |
+| **Hosting** | Local: Docker Compose · Self-hosted: Supabase Free + Vercel Hobby |
 
-### API (`api/.env`)
+---
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `DATABASE_URL` | `postgresql://postgres:postgres@localhost:5433/gridlife?schema=gridlife` | PostgreSQL connection string used at runtime (Supabase: pooled URL) |
-| `DIRECT_URL` | `postgresql://postgres:postgres@localhost:5433/gridlife?schema=gridlife` | Direct connection used by `prisma migrate` (same as `DATABASE_URL` locally) |
-| `JWT_SECRET` | — | JWT signing secret (**required in production**; API refuses to boot without it when `NODE_ENV=production` or `VERCEL=1`, and logs a warning if shorter than 32 chars) |
-| `JWT_EXPIRES_IN` | `7d` | Token expiry |
-| `PORT` | `3000` | HTTP listen port |
-| `CORS_ORIGIN` | `http://localhost:3001` | Allowed frontend origins, comma-separated |
-| `SETUP_TOKEN` | — | Optional one-time secret enabling first-run `POST /setup` when 0 users exist (constant-time compared) |
-| `ENABLE_SWAGGER` | `false` | Optional; set `true` to serve `/api/docs` in production |
+## Documentation
 
-### Web (`web/.env.local`)
+| Document | Contents |
+|----------|----------|
+| [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md) | Step-by-step free-tier deployment on Supabase + Vercel, first-run `/setup`, upgrades, and free-tier limits |
+| [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) | Complete reference for API/Web environment variables and all per-user settings |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | System topology, modules, read-time sync behaviors, timezone handling, caching, and data model |
+| [`docs/STUDY_SESSIONS.md`](docs/STUDY_SESSIONS.md) | Structured Study Sessions v1 JSON schema, runner flow, checkpoint gating, and cognitive-science basis |
+| [`docs/ASSISTANT_SQL.md`](docs/ASSISTANT_SQL.md) | Optional compact single-call JSONB SQL functions (`gridlife.*`) for MCP assistants and SQL clients |
+| [`docs/DECISIONS.md`](docs/DECISIONS.md) | Architectural decision log and rationale |
+| [`docs/ROADMAP.md`](docs/ROADMAP.md) | Planned milestones (iOS Capacitor app, habit restore, BYOK AI) and Good First Issues |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Local workflow, Conventional Commits, testing/linting, safe migrations, and hygiene rules |
+| [`SECURITY.md`](SECURITY.md) | Private vulnerability reporting and production hardening checklist |
+| [`AGENTS.md`](AGENTS.md) | Instructions and invariants for AI coding agents |
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `NEXT_PUBLIC_API_URL` | `http://localhost:3000` | Backend API base URL |
-| `NEXT_PUBLIC_DEMO_MODE` | `false` | Optional; set `true` to display and prefill local demo credentials on `/login` |
+---
 
-## Development scripts
+## License
 
-### API (`cd api`)
-
-| Script | Purpose |
-|--------|---------|
-| `npm run start:dev` | Dev server with watch |
-| `npm run start:prod` | Production (`node dist/main`) |
-| `npm run prisma:migrate` | Run migrations |
-| `npm run prisma:seed` | Seed demo data |
-| `npm run create-owner` | Interactive CLI to create the single owner account (refuses if a user exists) |
-| `npm run prisma:generate` | Regenerate Prisma client |
-| `npm run test` | Unit tests |
-| `npm run lint` | ESLint |
-
-### Web (`cd web`)
-
-| Script | Purpose |
-|--------|---------|
-| `npm run dev` | Dev server on port 3001 |
-| `npm run build` | Production build |
-| `npm run start` | Production server |
-| `npm run lint` | ESLint |
-
-## Design
-
-Gridlife uses a minimal, mobile-first interface with dark and light modes:
-
-- **Typography:** Space Grotesk (headings), JetBrains Mono (data/numbers)
-- **Core surfaces:** clean rounded cards, subtle borders, responsive touch targets
-- **Item colors:** per-habit and per-wallet colors for contribution grids and icon badges, adjusted automatically for light-mode contrast
-- **Theming:** CSS variables via Zustand (`dark` and `light` modes)
-- **Components:** shadcn/ui (base-nova)
-
-## Deploy
-
-Everything runs on free tiers.
-
-| Service | Target | Root directory |
-|---------|--------|----------------|
-| Postgres | Supabase (free) | — |
-| API | Vercel (Hobby) | `api` |
-| Web | Vercel (Hobby) | `web` |
-
-### 1. Supabase (database)
-
-1. Create a Supabase project. Save the database password.
-2. In **Connect → ORMs → Prisma**, copy the two connection strings:
-   - **Transaction pooler** (port `6543`) → `DATABASE_URL`, with `?pgbouncer=true&connection_limit=1` appended
-   - **Session pooler** (port `5432`) → `DIRECT_URL`
-3. Apply migrations from your machine (Prisma uses `DIRECT_URL` for this):
-
-   ```bash
-   cd api
-   DATABASE_URL="<pooled url>" DIRECT_URL="<session url>" npx prisma migrate deploy
-   ```
-
-4. Claim your single-owner deployment using **either**:
-   - **Web `/setup`**: set a strong `SETUP_TOKEN` env var on the API, open your deployed web app (which automatically redirects to `/setup` while 0 users exist), enter `SETUP_TOKEN` + email + password, and step through `/onboarding` (you can remove `SETUP_TOKEN` afterward).
-   - **CLI**: run `cd api && DATABASE_URL="<pooled url>" DIRECT_URL="<session url>" npm run create-owner` locally to create the owner in Postgres, then sign in and complete `/onboarding`.
-
-**Sharing a Supabase project with another app** (the free plan allows 2 active projects): keep Gridlife in its own Postgres schema by appending `schema=gridlife` to both URLs, e.g. `...:6543/postgres?pgbouncer=true&connection_limit=1&schema=gridlife` and `...:5432/postgres?schema=gridlife`. Prisma then creates its tables (and `_prisma_migrations`) in `gridlife` and never touches `public`.
-
-Free projects pause after 7 days with no database activity. Daily use keeps it awake; a paused project can be restored from the dashboard.
-
-### 2. Vercel (API)
-
-1. Import the repo as a new project and set **Root Directory** to `api`. Vercel detects NestJS (entrypoint `src/main.ts`) and deploys it as a single function.
-2. Set environment variables:
-
-   | Variable | Value |
-   |----------|-------|
-   | `DATABASE_URL` | Supabase transaction pooler URL (port 6543, `?pgbouncer=true&connection_limit=1`) |
-   | `DIRECT_URL` | Supabase session pooler URL (port 5432) |
-   | `JWT_SECRET` | Strong random secret (32+ chars recommended; required in production) |
-   | `CORS_ORIGIN` | Your web URL, e.g. `https://gridlife.vercel.app` (comma-separate extra origins) |
-   | `JWT_EXPIRES_IN` | Optional (default `7d`) |
-   | `SETUP_TOKEN` | Optional one-time token to claim a fresh 0-user deployment via `/setup` |
-   | `ENABLE_SWAGGER` | Optional (`true` to expose `/api/docs` in production) |
-
-3. Deploy, then check `GET https://<api-project>.vercel.app/health`.
-
-`api/vercel.json` pins the API to Vercel's Tokyo region (`hnd1`), next to a Supabase project in `ap-northeast-1`. Every request makes several sequential database queries, so keep the function in the same region as the database: change `regions` if your Supabase project lives elsewhere (Vercel's default is `iad1`, Washington D.C.).
-
-Migrations are not run on deploy. After adding a migration, run `prisma migrate deploy` against Supabase as in step 1.3.
-
-### 3. Vercel (Web)
-
-1. Import the repo as a second project and set **Root Directory** to `web`.
-2. Set environment variables:
-
-   | Variable | Value |
-   |----------|-------|
-   | `NEXT_PUBLIC_API_URL` | Your API project URL (e.g. `https://gridlife-api.vercel.app`) |
-
-   `NEXT_PUBLIC_*` vars are baked in at build time — set them for Production (and Preview if you use preview deploys).
-
-3. Deploy. Make sure the API's `CORS_ORIGIN` matches the web URL you use.
-
-### Production scripts (API)
-
-| Script | Purpose |
-|--------|---------|
-| `postinstall` | Regenerates Prisma Client after `npm install` |
-| `prisma:migrate:deploy` | Applies committed migrations (run manually against Supabase) |
+Released under the [MIT License](LICENSE).

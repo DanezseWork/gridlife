@@ -225,8 +225,7 @@ function EditableCheckinForm({
     return computeGroupPaceBadges(activeFields, previewValues);
   }, [activeFields, drafts]);
 
-  const spendingLogged =
-    serverSpendingLogged || noSpend || /no spend/i.test(notes);
+  const spendingLogged = serverSpendingLogged || noSpend;
 
   const nonBooleanFields = activeFields.filter((f) => f.type !== "boolean");
   const booleanFields = activeFields.filter((f) => f.type === "boolean");
@@ -619,7 +618,7 @@ export function DailyCheckinCard({
     const fieldItems = [
       ...fields.map((f) => formatReadOnlyFieldSummary(f, values[f.key])),
       ...Object.entries(values)
-        .filter(([k]) => !knownKeys.has(k))
+        .filter(([k]) => !knownKeys.has(k) && k !== "study_session")
         .map(([k, v]) => {
           const pretty = k.replace(/_/g, " ");
           if (typeof v === "boolean") return v ? pretty : null;

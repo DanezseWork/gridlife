@@ -95,8 +95,23 @@ export default function HabitsPage() {
   }, []);
 
   useEffect(() => {
-    loadHabits();
-  }, [loadHabits]);
+    let cancelled = false;
+    api
+      .getHabits()
+      .then((data) => {
+        if (cancelled) return;
+        setHabits(data);
+        setCalendarHabit((current) =>
+          current ? data.find((h) => h.id === current.id) ?? null : null,
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   async function handleToggleDate(habitId: string, dateKey: string) {
     await api.toggleHabit(habitId, dateKey);

@@ -19,7 +19,7 @@ export default function LoginPage() {
   const { mode, applyFromBaseColor } = useThemeStore();
   const [previewChanged, setPreviewChanged] = useState(false);
   const [email, setEmail] = useState(
-    IS_DEMO_MODE ? "demo@gridlife.app" : "",
+    IS_DEMO_MODE ? "demo@example.com" : "",
   );
   const [password, setPassword] = useState(
     IS_DEMO_MODE ? "password123" : "",
@@ -162,7 +162,7 @@ export default function LoginPage() {
 
           {IS_DEMO_MODE && (
             <p className="text-center text-xs opacity-50 sm:text-sm">
-              Demo: demo@gridlife.app / password123
+              Demo: demo@example.com / password123
             </p>
           )}
         </div>

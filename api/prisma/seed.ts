@@ -227,7 +227,7 @@ async function main() {
   const habitStart = addDays(today, -84);
 
   const existing = await prisma.user.findUnique({
-    where: { email: 'demo@gridlife.app' },
+    where: { email: 'demo@example.com' },
     select: { id: true },
   });
 
@@ -237,7 +237,7 @@ async function main() {
 
   const user = await prisma.user.create({
     data: {
-      email: 'demo@gridlife.app',
+      email: 'demo@example.com',
       password,
       name: 'Demo User',
       settings: {
@@ -245,7 +245,7 @@ async function main() {
           baseColor: '#000000',
           accentColor: '#ffffff',
           currency: 'USD',
-          timezone: 'Europe/Berlin',
+          timezone: 'UTC',
           budgetPeriod: 'monthly',
           periodAnchors: [1],
           budgetTarget: 1500,
@@ -615,29 +615,31 @@ async function main() {
 
   await prisma.habitLog.createMany({ data: habitLogs });
 
-  const [cash, savings, usdTravel] = user.wallets;
+  const [checking, savings, eurTravel] = user.wallets;
 
   const historicalTransactions = [
     {
       type: 'income',
-      amount: 50000,
+      category: 'income',
+      amount: 2400,
       date: addDays(today, -45),
       note: 'Bi-weekly paycheck',
-      toWalletId: cash.id,
+      toWalletId: checking.id,
     },
     {
       type: 'expense',
-      amount: 8500,
+      category: 'housing',
+      amount: 1200,
       date: addDays(today, -42),
-      note: 'Condo rent',
-      fromWalletId: cash.id,
+      note: 'Apartment rent',
+      fromWalletId: checking.id,
     },
     {
       type: 'transfer',
-      amount: 10000,
+      amount: 500,
       date: addDays(today, -40),
       note: 'Move to savings',
-      fromWalletId: cash.id,
+      fromWalletId: checking.id,
       toWalletId: savings.id,
     },
     {
@@ -646,7 +648,7 @@ async function main() {
       amount: 120,
       date: addDays(today, -38),
       note: 'Supermarket groceries',
-      fromWalletId: cash.id,
+      fromWalletId: checking.id,
     },
     {
       type: 'expense',
@@ -654,15 +656,15 @@ async function main() {
       amount: 15,
       date: addDays(today, -35),
       note: 'Streaming subscription',
-      fromWalletId: cash.id,
+      fromWalletId: checking.id,
     },
     {
       type: 'expense',
       category: 'transport',
       amount: 18,
       date: addDays(today, -33),
-      note: 'City transit ride',
-      fromWalletId: cash.id,
+      note: 'City transit pass',
+      fromWalletId: checking.id,
     },
     {
       type: 'income',
@@ -670,7 +672,7 @@ async function main() {
       amount: 2400,
       date: addDays(today, -31),
       note: 'Bi-weekly paycheck',
-      toWalletId: cash.id,
+      toWalletId: checking.id,
     },
     {
       type: 'expense',
@@ -678,7 +680,7 @@ async function main() {
       amount: 95,
       date: addDays(today, -28),
       note: 'Monthly electricity bill',
-      fromWalletId: cash.id,
+      fromWalletId: checking.id,
     },
     {
       type: 'expense',
@@ -686,7 +688,7 @@ async function main() {
       amount: 35,
       date: addDays(today, -25),
       note: 'Mobile phone plan',
-      fromWalletId: cash.id,
+      fromWalletId: checking.id,
     },
     {
       type: 'expense',
@@ -694,7 +696,7 @@ async function main() {
       amount: 28,
       date: addDays(today, -22),
       note: 'Coffee + lunch — coworking day',
-      fromWalletId: cash.id,
+      fromWalletId: checking.id,
     },
     {
       type: 'income',
@@ -702,65 +704,70 @@ async function main() {
       amount: 750,
       date: addDays(today, -18),
       note: 'Freelance invoice — logo design',
-      toWalletId: usdTravel.id,
+      toWalletId: eurTravel.id,
     },
     {
       type: 'expense',
       category: 'food',
-      amount: 50,
+      amount: 42,
       date: addDays(today, -14),
-      note: 'Meal card top-up',
-      fromWalletId: cash.id,
+      note: 'Bakery and coffee beans',
+      fromWalletId: checking.id,
     },
     {
       type: 'income',
-      amount: 50000,
+      category: 'income',
+      amount: 2400,
       date: addDays(today, -17),
       note: 'Bi-weekly paycheck',
-      toWalletId: cash.id,
+      toWalletId: checking.id,
     },
     {
       type: 'expense',
-      amount: 8500,
+      category: 'housing',
+      amount: 1200,
       date: addDays(today, -12),
-      note: 'Condo rent',
-      fromWalletId: cash.id,
+      note: 'Apartment rent',
+      fromWalletId: checking.id,
     },
     {
       type: 'transfer',
-      amount: 5000,
+      amount: 400,
       date: addDays(today, -10),
       note: 'Auto-save to savings',
-      fromWalletId: cash.id,
+      fromWalletId: checking.id,
       toWalletId: savings.id,
     },
     {
       type: 'expense',
-      amount: 2100,
+      category: 'food',
+      amount: 64,
       date: addDays(today, -7),
       note: 'Dinner with friends',
-      fromWalletId: cash.id,
+      fromWalletId: checking.id,
     },
     {
       type: 'expense',
-      amount: 199,
+      category: 'entertainment',
+      amount: 12,
       date: addDays(today, -5),
-      note: 'Spotify Premium',
-      fromWalletId: cash.id,
+      note: 'Music streaming plan',
+      fromWalletId: checking.id,
     },
     {
       type: 'expense',
-      amount: 1850,
+      category: 'groceries',
+      amount: 110,
       date: addDays(today, -3),
       note: 'Weekly groceries',
-      fromWalletId: cash.id,
+      fromWalletId: checking.id,
     },
     {
       type: 'transfer',
-      amount: 2500,
+      amount: 250,
       date: addDays(today, -1),
       note: 'Move to savings',
-      fromWalletId: cash.id,
+      fromWalletId: checking.id,
       toWalletId: savings.id,
     },
   ] as const;
@@ -770,12 +777,7 @@ async function main() {
       data: {
         userId: user.id,
         type: tx.type,
-        category:
-          'category' in tx
-            ? tx.category
-            : tx.type === 'income'
-              ? 'income'
-              : 'other',
+        category: 'category' in tx ? tx.category : 'other',
         amount: tx.amount,
         date: tx.date,
         note: tx.note,
@@ -790,27 +792,27 @@ async function main() {
       {
         userId: user.id,
         type: 'expense',
-        amount: 8500,
-        note: 'Condo rent',
-        fromWalletId: cash.id,
+        amount: 1200,
+        note: 'Apartment rent',
+        fromWalletId: checking.id,
         kind: 'scheduled',
         scheduledDate: parseDateKey(dateKey(addDays(today, 5))),
       },
       {
         userId: user.id,
         type: 'income',
-        amount: 50000,
+        amount: 2400,
         note: 'Bi-weekly paycheck',
-        toWalletId: cash.id,
+        toWalletId: checking.id,
         kind: 'scheduled',
         scheduledDate: parseDateKey(dateKey(addDays(today, 3))),
       },
       {
         userId: user.id,
         type: 'transfer',
-        amount: 5000,
+        amount: 400,
         note: 'Auto-save to savings',
-        fromWalletId: cash.id,
+        fromWalletId: checking.id,
         toWalletId: savings.id,
         kind: 'recurring',
         frequency: 'monthly',
@@ -820,9 +822,9 @@ async function main() {
       {
         userId: user.id,
         type: 'expense',
-        amount: 1850,
+        amount: 110,
         note: 'Weekly groceries',
-        fromWalletId: cash.id,
+        fromWalletId: checking.id,
         kind: 'recurring',
         frequency: 'weekly',
         scheduleDays: { weekly: [6] },
@@ -831,20 +833,20 @@ async function main() {
       {
         userId: user.id,
         type: 'income',
-        amount: 50000,
-        note: 'Bi-weekly paycheck',
-        toWalletId: cash.id,
+        amount: 1200,
+        note: 'Weekly consulting retainer',
+        toWalletId: checking.id,
         kind: 'recurring',
         frequency: 'weekly',
-        scheduleDays: { weekly: [1, 5] },
+        scheduleDays: { weekly: [5] },
         startDate: parseDateKey(dateKey(addDays(today, -30))),
       },
       {
         userId: user.id,
         type: 'expense',
-        amount: 300,
+        amount: 180,
         note: 'Annual travel insurance',
-        fromWalletId: usdTravel.id,
+        fromWalletId: eurTravel.id,
         kind: 'recurring',
         frequency: 'yearly',
         scheduleDays: {
@@ -858,9 +860,9 @@ async function main() {
       {
         userId: user.id,
         type: 'transfer',
-        amount: 1000,
+        amount: 250,
         note: 'Monthly savings sweep',
-        fromWalletId: cash.id,
+        fromWalletId: checking.id,
         toWalletId: savings.id,
         kind: 'recurring',
         frequency: 'monthly',

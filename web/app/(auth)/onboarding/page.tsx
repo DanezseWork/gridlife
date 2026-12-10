@@ -328,7 +328,7 @@ export default function OnboardingPage() {
         try {
           Intl.DateTimeFormat(undefined, { timeZone: tz });
         } catch {
-          setError("Enter a valid IANA timezone (e.g. Europe/Berlin or UTC).");
+          setError("Enter a valid IANA timezone (e.g. UTC or America/New_York).");
           setBusy(false);
           return;
         }
@@ -636,7 +636,7 @@ export default function OnboardingPage() {
                   id="onb-tz"
                   value={timezone}
                   onChange={(e) => setTimezone(e.target.value)}
-                  placeholder="e.g. Europe/Berlin"
+                  placeholder="e.g. UTC or America/New_York"
                   className="min-h-11"
                 />
               </div>

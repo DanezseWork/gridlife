@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SelectPicker } from "@/components/select-picker";
@@ -13,21 +13,27 @@ export function useTablePagination<T>(
   resetDeps: unknown[] = [],
   initialPageSize: number = DEFAULT_PAGE_SIZE_OPTIONS[0],
 ) {
-  const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(initialPageSize);
-
-  useEffect(() => {
-    setPage(1);
-  }, [pageSize, ...resetDeps]);
+  const resetKey = JSON.stringify([pageSize, ...resetDeps]);
+  const [pageState, setPageState] = useState<{ page: number; key: string }>({
+    page: 1,
+    key: resetKey,
+  });
 
   const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
-  const safePage = Math.min(page, totalPages);
+  const currentPage = pageState.key === resetKey ? pageState.page : 1;
+  const safePage = Math.min(Math.max(1, currentPage), totalPages);
 
-  useEffect(() => {
-    if (page > totalPages) {
-      setPage(totalPages);
-    }
-  }, [page, totalPages]);
+  const setPage = useCallback(
+    (next: number | ((prev: number) => number)) => {
+      setPageState((prev) => {
+        const base = prev.key === resetKey ? prev.page : 1;
+        const resolved = typeof next === "function" ? next(base) : next;
+        return { page: resolved, key: resetKey };
+      });
+    },
+    [resetKey],
+  );
 
   const paginatedItems = useMemo(() => {
     const start = (safePage - 1) * pageSize;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { createElement, useState } from "react";
 import { Trash2 } from "lucide-react";
 import {
   Dialog,
@@ -83,34 +83,60 @@ export function WalletDialog({
 }: WalletDialogProps) {
   const mode = useThemeStore((state) => state.mode);
   const isEditing = wallet != null;
-  const [form, setForm] = useState<WalletForm>({
-    ...DEFAULT_FORM,
-    color: defaultColor,
-  });
+  const dialogKey = `${open ? "open" : "closed"}:${wallet?.id ?? "new"}:${defaultColor}`;
+  const buildInitialForm = (): WalletForm =>
+    wallet
+      ? {
+          name: wallet.name,
+          color: wallet.color,
+          icon: isWalletIconId(wallet.icon) ? wallet.icon : DEFAULT_WALLET_ICON,
+          currency: resolveCurrency(wallet.currency),
+          initialAmount: "",
+        }
+      : {
+          ...DEFAULT_FORM,
+          color: defaultColor,
+        };
+
+  const [formState, setFormState] = useState<{
+    key: string;
+    form: WalletForm;
+    confirmDelete: boolean;
+  }>(() => ({
+    key: dialogKey,
+    form: buildInitialForm(),
+    confirmDelete: false,
+  }));
+
+  const form =
+    formState.key === dialogKey ? formState.form : buildInitialForm();
+  const confirmDelete =
+    formState.key === dialogKey ? formState.confirmDelete : false;
+
+  function setForm(
+    updater: WalletForm | ((current: WalletForm) => WalletForm),
+  ) {
+    setFormState((prev) => {
+      const base = prev.key === dialogKey ? prev.form : buildInitialForm();
+      const nextForm = typeof updater === "function" ? updater(base) : updater;
+      return {
+        key: dialogKey,
+        form: nextForm,
+        confirmDelete: prev.key === dialogKey ? prev.confirmDelete : false,
+      };
+    });
+  }
+
+  function setConfirmDelete(next: boolean) {
+    setFormState((prev) => ({
+      key: dialogKey,
+      form: prev.key === dialogKey ? prev.form : buildInitialForm(),
+      confirmDelete: next,
+    }));
+  }
+
   const [submitting, setSubmitting] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-
-  useEffect(() => {
-    if (!open) {
-      setConfirmDelete(false);
-      return;
-    }
-    if (wallet) {
-      setForm({
-        name: wallet.name,
-        color: wallet.color,
-        icon: isWalletIconId(wallet.icon) ? wallet.icon : DEFAULT_WALLET_ICON,
-        currency: resolveCurrency(wallet.currency),
-        initialAmount: "",
-      });
-    } else {
-      setForm({
-        ...DEFAULT_FORM,
-        color: defaultColor,
-      });
-    }
-  }, [open, defaultColor, wallet]);
 
   async function handleSubmit() {
     if (!form.name.trim() || submitting || deleting) return;
@@ -155,7 +181,6 @@ export function WalletDialog({
     }
   }
 
-  const PreviewIcon = getWalletIconComponent(form.icon);
   const previewBalance = isEditing
     ? wallet?.balance ?? "0"
     : form.initialAmount.trim() || "0";
@@ -183,7 +208,10 @@ export function WalletDialog({
                 background: `color-mix(in srgb, ${displayColor} 16%, transparent)`,
               }}
             >
-              <PreviewIcon className="h-5 w-5" style={{ color: displayColor }} />
+              {createElement(getWalletIconComponent(form.icon), {
+                className: "h-5 w-5",
+                style: { color: displayColor },
+              })}
             </div>
             <div className="min-w-0">
               <p className="truncate font-medium">

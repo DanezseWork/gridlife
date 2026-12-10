@@ -256,9 +256,7 @@ export class HabitsService {
         completedDate: formatDateKeyUtc(l.completedDate),
         count: l.count,
       })),
-      skippedDates: habit.daySkips.map((skip) =>
-        formatDateKeyUtc(skip.date),
-      ),
+      skippedDates: habit.daySkips.map((skip) => formatDateKeyUtc(skip.date)),
       manuallyAddedDates: habit.tasks.map((task) =>
         formatDateKeyUtc(task.date),
       ),

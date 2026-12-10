@@ -18,9 +18,6 @@ export function serializeUserSettings(settings: UserSettings) {
     onboardedAt: settings.onboardedAt
       ? settings.onboardedAt.toISOString()
       : null,
-    flexTargetPerHalf: settings.flexTargetPerHalf
-      ? settings.flexTargetPerHalf.toString()
-      : null,
     savingsFloor: settings.savingsFloor
       ? settings.savingsFloor.toString()
       : null,
@@ -32,22 +29,12 @@ export class SettingsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async update(userId: string, dto: UpdateSettingsDto) {
-    const budgetTargetRaw =
-      dto.budgetTarget !== undefined ? dto.budgetTarget : dto.flexTargetPerHalf;
-
     const budgetTarget =
-      budgetTargetRaw === undefined
+      dto.budgetTarget === undefined
         ? undefined
-        : budgetTargetRaw === null
+        : dto.budgetTarget === null
           ? null
-          : new Prisma.Decimal(budgetTargetRaw);
-
-    const flexTarget =
-      dto.flexTargetPerHalf !== undefined
-        ? dto.flexTargetPerHalf === null
-          ? null
-          : new Prisma.Decimal(dto.flexTargetPerHalf)
-        : budgetTarget;
+          : new Prisma.Decimal(dto.budgetTarget);
 
     const savingsFloor =
       dto.savingsFloor === undefined
@@ -80,16 +67,12 @@ export class SettingsService {
 
       const effectivePeriod: BudgetPeriod =
         dto.budgetPeriod ??
-        (dto.paydays !== undefined
-          ? 'semi_monthly'
-          : ((existing?.budgetPeriod as BudgetPeriod | undefined) ??
-            'monthly'));
+        (existing?.budgetPeriod as BudgetPeriod | undefined) ??
+        'monthly';
 
       let nextAnchors: Prisma.InputJsonValue | undefined;
       if (dto.periodAnchors !== undefined) {
         nextAnchors = dto.periodAnchors;
-      } else if (dto.paydays !== undefined) {
-        nextAnchors = dto.paydays;
       } else if (
         dto.budgetPeriod !== undefined &&
         dto.budgetPeriod !== existing?.budgetPeriod
@@ -111,14 +94,6 @@ export class SettingsService {
         }
       }
 
-      // Dual-write legacy paydays column when period is semi_monthly
-      const nextPaydays: Prisma.InputJsonValue | undefined =
-        dto.paydays !== undefined
-          ? dto.paydays
-          : effectivePeriod === 'semi_monthly' && Array.isArray(nextAnchors)
-            ? nextAnchors
-            : undefined;
-
       const settings = await prisma.userSettings.upsert({
         where: { userId },
         update: {
@@ -128,7 +103,7 @@ export class SettingsService {
           }),
           ...(dto.currency !== undefined && { currency: dto.currency }),
           ...(dto.timezone !== undefined && { timezone: dto.timezone.trim() }),
-          ...((dto.budgetPeriod !== undefined || dto.paydays !== undefined) && {
+          ...(dto.budgetPeriod !== undefined && {
             budgetPeriod: effectivePeriod,
           }),
           ...(nextAnchors !== undefined && { periodAnchors: nextAnchors }),
@@ -136,8 +111,6 @@ export class SettingsService {
           ...(floorDayLabel !== undefined && { floorDayLabel }),
           ...(dto.completeOnboarding === true &&
             !existing?.onboardedAt && { onboardedAt: new Date() }),
-          ...(flexTarget !== undefined && { flexTargetPerHalf: flexTarget }),
-          ...(nextPaydays !== undefined && { paydays: nextPaydays }),
           ...(savingsFloor !== undefined && { savingsFloor }),
           ...(dto.studySessionsPerWeek !== undefined && {
             studySessionsPerWeek: dto.studySessionsPerWeek,
@@ -160,8 +133,6 @@ export class SettingsService {
           budgetTarget: budgetTarget ?? null,
           floorDayLabel: floorDayLabel ?? 'Rest day',
           onboardedAt: dto.completeOnboarding ? new Date() : null,
-          flexTargetPerHalf: flexTarget ?? null,
-          paydays: nextPaydays ?? [15, 'last'],
           savingsFloor: savingsFloor ?? null,
           studySessionsPerWeek: dto.studySessionsPerWeek ?? null,
           defaultSpendWallet: defaultSpendWallet ?? null,

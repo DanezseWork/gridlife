@@ -166,13 +166,13 @@ export const CHECKIN_PRESETS: readonly CheckinPresetGroup[] = [
     ],
   },
   {
-    id: "scripture_day",
-    title: "Scripture reading day",
-    description: "Day 1–366 reading plan progress",
+    id: "reading_plan_day",
+    title: "365-day reading plan",
+    description: "Day 1–366 annual reading plan progress",
     fields: [
       {
-        key: "scripture_day",
-        label: "Scripture day",
+        key: "reading_plan_day",
+        label: "Reading day",
         type: "integer",
         min: 1,
         max: 366,
