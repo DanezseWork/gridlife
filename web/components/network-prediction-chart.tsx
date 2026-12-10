@@ -3,14 +3,20 @@
 import { useEffect, useMemo, useState } from "react";
 import { HoloCard } from "@/components/holo-card";
 import { SelectPicker } from "@/components/select-picker";
+import { ToggleSwitch } from "@/components/toggle-switch";
 import {
   api,
+  type NetworkProjectionAssumptions,
   type NetworkProjectionPoint,
   type NetworkProjectionRange,
   type ProjectionUnit,
   type Wallet,
 } from "@/lib/api";
-import { formatMoney, resolveCurrency, type CurrencyCode } from "@/lib/currencies";
+import {
+  formatMoney,
+  resolveCurrency,
+  type CurrencyCode,
+} from "@/lib/currencies";
 import { getCurrencyLineColor } from "@/lib/network-history";
 import { cn } from "@/lib/utils";
 
@@ -87,7 +93,9 @@ function getActiveCurrencies(
       }
     }
   }
-  return Array.from(currencies).sort((left, right) => left.localeCompare(right));
+  return Array.from(currencies).sort((left, right) =>
+    left.localeCompare(right),
+  );
 }
 
 function shouldShowAxisLabel(index: number, total: number): boolean {
@@ -109,40 +117,55 @@ export function NetworkPredictionChart({
   wallets,
   refreshKey = 0,
 }: NetworkPredictionChartProps) {
-  const [range, setRange] = useState<NetworkProjectionRange>({
+  const [range, setRange] = useState<{ unit: ProjectionUnit; count: number }>({
     unit: "month",
     count: 1,
   });
+  const [includeEveryday, setIncludeEveryday] = useState(true);
   const [customMode, setCustomMode] = useState(false);
   const [customCountInput, setCustomCountInput] = useState("1");
-  const requestKey = `${range.unit}:${range.count}:${refreshKey}:${wallets.map((w) => `${w.id}:${w.balance}:${w.currency}`).join(",")}`;
+  const requestKey = `${range.unit}:${range.count}:${includeEveryday ? "everyday" : "planned"}:${refreshKey}:${wallets.map((w) => `${w.id}:${w.balance}:${w.currency}`).join(",")}`;
   const [projectionState, setProjectionState] = useState<{
     key: string | null;
-    data: NetworkProjectionPoint[];
-  }>({ key: null, data: [] });
+    points: NetworkProjectionPoint[];
+    assumptions: NetworkProjectionAssumptions | null;
+  }>({ key: null, points: [], assumptions: null });
 
-  const data = projectionState.data;
+  const data = projectionState.points;
+  const assumptions = projectionState.assumptions;
   const loading =
-    projectionState.key !== requestKey && projectionState.data.length === 0;
+    projectionState.key !== requestKey && projectionState.points.length === 0;
 
   useEffect(() => {
     let cancelled = false;
     api
-      .getNetworkProjection(range)
+      .getNetworkProjection({
+        unit: range.unit,
+        count: range.count,
+        includeEveryday,
+      })
       .then((projection) => {
         if (!cancelled) {
-          setProjectionState({ key: requestKey, data: projection });
+          setProjectionState({
+            key: requestKey,
+            points: projection.points,
+            assumptions: projection.assumptions,
+          });
         }
       })
       .catch(() => {
         if (!cancelled) {
-          setProjectionState({ key: requestKey, data: [] });
+          setProjectionState({
+            key: requestKey,
+            points: [],
+            assumptions: null,
+          });
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [range, wallets, refreshKey, requestKey]);
+  }, [range, includeEveryday, wallets, refreshKey, requestKey]);
 
   const currencies = useMemo(
     () => getActiveCurrencies(data, wallets),
@@ -160,11 +183,13 @@ export function NetworkPredictionChart({
 
   if (wallets.length === 0) return null;
 
+  const assumptionsCurrency = resolveCurrency(assumptions?.currency);
+
   return (
     <section>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-sm font-medium opacity-60 sm:text-base">
-          Network prediction
+          If nothing changes
         </h2>
         <div className="flex flex-wrap items-center gap-2">
           {PRESETS.map(({ label, unit, count }) => (
@@ -227,7 +252,7 @@ export function NetworkPredictionChart({
                   applyCustomRange(range.unit, customCountInput);
                 }
               }}
-              className="h-9 w-20 rounded-md border border-[var(--color-border)] bg-transparent px-2 font-data tabular-nums"
+              className="font-data h-9 w-20 rounded-md border border-[var(--color-border)] bg-transparent px-2 tabular-nums"
             />
           </label>
           <SelectPicker
@@ -236,10 +261,12 @@ export function NetworkPredictionChart({
               applyCustomRange(unit as ProjectionUnit, customCountInput);
             }}
             className="h-9 min-h-9 px-2 text-xs sm:min-h-9 sm:text-sm"
-            options={(Object.keys(UNIT_LABELS) as ProjectionUnit[]).map((unit) => ({
-              value: unit,
-              label: UNIT_LABELS[unit],
-            }))}
+            options={(Object.keys(UNIT_LABELS) as ProjectionUnit[]).map(
+              (unit) => ({
+                value: unit,
+                label: UNIT_LABELS[unit],
+              }),
+            )}
           />
         </div>
       )}
@@ -255,12 +282,23 @@ export function NetworkPredictionChart({
           </p>
         ) : (
           <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs opacity-65 sm:text-sm">
+                Everyday spending
+              </span>
+              <ToggleSwitch
+                checked={includeEveryday}
+                onCheckedChange={setIncludeEveryday}
+                aria-label="Include everyday spending in projection"
+              />
+            </div>
+
             <div className="overflow-x-auto">
               <svg
                 viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
                 className="h-[180px] w-full min-w-[280px]"
                 role="img"
-                aria-label="Network balance prediction chart"
+                aria-label="Projected balance chart if nothing changes"
               >
                 {[0.25, 0.5, 0.75].map((ratio) => {
                   const y =
@@ -282,7 +320,9 @@ export function NetworkPredictionChart({
                 })}
 
                 {currencies.map((currency) => {
-                  const values = data.map((point) => point.totals[currency] ?? 0);
+                  const values = data.map(
+                    (point) => point.totals[currency] ?? 0,
+                  );
                   const min = Math.min(...values);
                   const max = Math.max(...values);
                   const paddedMin = min === max ? min - 1 : min;
@@ -358,7 +398,10 @@ export function NetworkPredictionChart({
 
             <div className="flex flex-wrap gap-x-4 gap-y-2">
               {currencies.map((currency) => (
-                <div key={currency} className="flex items-center gap-2 text-xs sm:text-sm">
+                <div
+                  key={currency}
+                  className="flex items-center gap-2 text-xs sm:text-sm"
+                >
                   <span
                     className="h-2.5 w-2.5 rounded-full"
                     style={{ backgroundColor: getCurrencyLineColor(currency) }}
@@ -370,6 +413,33 @@ export function NetworkPredictionChart({
                 </div>
               ))}
             </div>
+
+            {assumptions && (
+              <p className="border-t border-[var(--color-border)] pt-3 font-data text-xs leading-relaxed tabular-nums opacity-75 sm:text-sm">
+                {formatMoney(assumptions.incomePerMonth, assumptionsCurrency)}{" "}
+                in −{" "}
+                {formatMoney(assumptions.billsPerMonth, assumptionsCurrency)}{" "}
+                bills −{" "}
+                {formatMoney(assumptions.everydayPerMonth, assumptionsCurrency)}{" "}
+                everyday ={" "}
+                <span
+                  className="font-semibold"
+                  style={{
+                    color:
+                      assumptions.netPerMonth >= 0
+                        ? "var(--color-income)"
+                        : "var(--color-expense)",
+                  }}
+                >
+                  {assumptions.netPerMonth >= 0 ? "+" : "−"}
+                  {formatMoney(
+                    Math.abs(assumptions.netPerMonth),
+                    assumptionsCurrency,
+                  )}
+                  /month
+                </span>
+              </p>
+            )}
           </div>
         )}
       </HoloCard>

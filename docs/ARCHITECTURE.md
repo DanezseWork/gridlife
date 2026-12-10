@@ -37,11 +37,11 @@ For local setup see [`README.md`](../README.md), for self-hosting see [`SELF_HOS
     - `auth` — JWT sign-in (`JWT_SECRET` enforced in production)
     - `users` — `GET /me` profile + settings snapshot
     - `settings` — locale, theme, spending budget periods/anchors/targets, floor-day label, onboarding completion
-    - `categories` & `areas` — per-user transaction categories (`countsTowardBudget`) and task areas CRUD, reorder, soft-archive
+    - `categories` & `areas` — per-user transaction categories (`kind: expense | income | both` where `income`/`both` act as income sources, `countsTowardBudget`, safe-delete guards across transactions and planned rules) and task areas CRUD, reorder, soft-archive
     - `checkins` — per-user `CheckinField` definitions + `DailyCheckin` (`values` JSONB, `noSpend`, `floorDay`, `notes`, derived `spendingLogged` and `completedStudySessions`)
     - `habits` & `habit-logs` — schedules, multi-count logs, streaks, day skips
     - `tasks` — date-scoped tasks, subtasks, open-loop `status`/`kind`/`area`, overdue queue, month completion calendar
-    - `wallets`, `transactions`, `planned-transactions` — multi-currency ledger, computed balances, auto-materializing recurring/scheduled rules, balance projections
+    - `wallets`, `transactions`, `planned-transactions`, `finance` — multi-currency ledger, computed balances, balance adjustments (`isAdjustment`), editable/deletable transactions, auto-materializing (`autoPost = true`) and arrival-confirmed (`autoPost = false`) planned rules with `±7`-day income auto-linking, monthly cash-flow summary (`GET /finance/summary`), and everyday-spending balance projections
     - `study` — plans, sequential phases, structured v1 sessions, resumable `StudySessionAttempt`s, `StudyMaterial` library, portable JSON Plan Packs, and server-side `ts-fsrs` flashcard scheduling
 - **`web/`** (Next.js 16 + React 19 + Tailwind CSS 4):
   - App Router layout where every authenticated screen under `web/app/(app)` is a client component talking directly to `NEXT_PUBLIC_API_URL`. Avoiding server actions, dynamic `[id]` server routes, and SSR data fetching keeps static export (`output: "export"`) viable for wrapping in Capacitor.
@@ -63,11 +63,14 @@ Three read paths intentionally write or aggregate on demand; keep them set-based
 1. **Habit-linked tasks sync on `GET /tasks?date=YYYY-MM-DD`** (`tasks.service.ts` → `syncHabitTasksForDate`):
    - Reads active habits, `HabitLog` rows, `HabitDaySkip` rows, and existing habit-linked `Task` rows for that date in parallel, computes the desired set in memory, and writes **only the diff** (`deleteMany`, `createMany({ skipDuplicates: true })`, targeted updates).
    - A normal repeat load performs **zero writes**. Never introduce per-habit database round trips here.
-2. **Due planned transactions auto-materialize on read** (`planned-transactions.service.ts` → `materializeDue`):
-   - Listing transactions, reading the planned queue, or computing projections materializes any active `PlannedTransaction` occurrences with `dueDate <= today` into real `Transaction` rows linked via `PlannedOccurrence`.
+2. **Due planned transactions auto-materialize on read (`autoPost = true`) or wait for arrival (`autoPost = false`)** (`planned-transactions.service.ts` → `materializeDue`):
+   - Listing transactions, reading the planned queue, computing projections, or loading `GET /finance/summary` materializes any active `autoPost = true` `PlannedTransaction` occurrences with `dueDate <= today` into real `Transaction` rows (`rule.category` with legacy fallback) linked via `PlannedOccurrence`.
+   - Rules with `autoPost = false` (*expected, confirm on arrival* — the UI default for planned income) are **never** auto-materialized: occurrences surface as `expected` (or `late` once past due) until confirmed via `POST /planned-transactions/:id/occurrences/:dueDate/receive`, skipped via `POST .../skip` (`PlannedOccurrence.skippedAt`), or auto-linked when a non-adjustment income transaction with matching category and destination wallet is logged within `±7` days of `dueDate`.
+   - **Auto-link parity**: `PlannedTransactionsService.autoLinkExpectedIncome` and PostgreSQL `gridlife._auto_link_income` implement identical `±7`-day inclusive matching (earliest unreceived, unskipped occurrence ordered by `dueDate ASC, createdAt ASC, id ASC`) and must be updated together.
+   - **Deleting linked transactions**: `DELETE /transactions/:id` removes unskipped `PlannedOccurrence` rows for `autoPost = false` rules (returning the occurrence to `expected`/`late`) while keeping the `PlannedOccurrence` row with `transactionId = null` for `autoPost = true` rules so `materializeDue` does not re-post a deliberately deleted bill.
    - `@@unique([plannedTransactionId, dueDate])` plus a per-user in-memory lock prevent duplicate postings.
 3. **Wallet balances are computed, never stored** (`wallets.service.ts`):
-   - Balances are aggregated via Prisma `groupBy` (`incoming` minus `outgoing` transactions). Opening balances are recorded as regular `income` transactions so the ledger is always self-consistent.
+   - Balances are aggregated via Prisma `groupBy` (`incoming` minus `outgoing` transactions). Opening balances, opening debt, and `POST /wallets/:id/adjust-balance` reconciliations are recorded as `Transaction` rows with `isAdjustment = true` so the ledger is always self-consistent while excluding adjustments from income/expense totals, cash flow, discretionary `flex`, and budgets.
 
 ---
 
@@ -89,7 +92,7 @@ Gridlife uses two complementary timezone mechanisms:
 To make tab switches feel instantaneous even when hosted across serverless cold starts:
 
 - **`web/lib/api.ts` response cache**: Successful `GET` responses are stored in an in-memory `Map` keyed by request path. Pages initialize React state via `peekCached(apiPaths.x)` (stale-while-revalidate), showing loading skeletons **only** when nothing is cached, and silently refreshing in the background. `clearResponseCache()` runs on logout.
-- **`DataPrefetch` (`web/components/data-prefetch.tsx`)**: Mounted inside `web/app/(app)/layout.tsx`; `800 ms` after launch it warms tasks, overdue tasks, today's check-in, check-in fields, categories, areas, task calendar, habits, wallets, transactions, planned queue, and study overview.
+- **`DataPrefetch` (`web/components/data-prefetch.tsx`)**: Mounted inside `web/app/(app)/layout.tsx`; `800 ms` after launch it warms tasks, overdue tasks, today's check-in, check-in fields, categories, areas, task calendar, habits, wallets, transactions, planned queue, finance summary, and study overview.
 
 ---
 

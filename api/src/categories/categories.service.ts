@@ -129,13 +129,19 @@ export class CategoriesService {
   async remove(userId: string, categoryId: string) {
     const category = await this.ensureOwnership(userId, categoryId);
 
-    const usedCount = await this.prisma.transaction.count({
-      where: { userId, category: category.slug },
-    });
+    const [usedTxCount, usedPlannedCount] = await Promise.all([
+      this.prisma.transaction.count({
+        where: { userId, category: category.slug },
+      }),
+      this.prisma.plannedTransaction.count({
+        where: { userId, category: category.slug },
+      }),
+    ]);
 
+    const usedCount = usedTxCount + usedPlannedCount;
     if (usedCount > 0) {
       throw new BadRequestException(
-        `Cannot delete category "${category.slug}" because it is used by ${usedCount} transaction(s). Archive it instead.`,
+        `Cannot delete category "${category.slug}" because it is used by ${usedCount} transaction(s) or rule(s). Archive it instead.`,
       );
     }
 
@@ -147,12 +153,22 @@ export class CategoriesService {
     userId: string,
     rawSlug: string | undefined,
     fallbackSlug: string,
+    requiredKind?: 'income' | 'expense',
   ): Promise<string> {
-    const slug = (rawSlug?.trim().toLowerCase() || fallbackSlug).trim();
-    const active = await this.prisma.category.findMany({
+    const normalizedRaw = rawSlug?.trim().toLowerCase() || '';
+    const slug = (normalizedRaw || fallbackSlug).trim().toLowerCase();
+    const allActive = await this.prisma.category.findMany({
       where: { userId, archivedAt: null },
-      select: { slug: true },
+      select: { slug: true, kind: true },
       orderBy: [{ sortOrder: 'asc' }, { slug: 'asc' }],
+    });
+
+    const active = allActive.filter((c) => {
+      if (!requiredKind) return true;
+      if (requiredKind === 'income') {
+        return c.kind === 'income' || c.kind === 'both';
+      }
+      return c.kind === 'expense' || c.kind === 'both';
     });
 
     if (active.some((c) => c.slug === slug)) {
@@ -160,10 +176,11 @@ export class CategoriesService {
     }
 
     // If caller did not specify a category and the fallback itself was archived,
-    // allow falling back to the user's first active category if only fallback was tried.
-    if (!rawSlug && active.length > 0) {
+    // allow falling back to an active compatible category ('other' preferred).
+    if (!normalizedRaw && active.length > 0) {
       const other = active.find((c) => c.slug === 'other');
       if (other) return other.slug;
+      return active[0].slug;
     }
 
     const validList =
@@ -171,6 +188,24 @@ export class CategoriesService {
     throw new BadRequestException(
       `Unknown category "${slug}". Valid categories: ${validList}`,
     );
+  }
+
+  async validateOptionalPlannedCategory(
+    userId: string,
+    rawSlug: string | null | undefined,
+    txType: 'income' | 'expense' | 'transfer',
+  ): Promise<string | null> {
+    if (rawSlug == null || rawSlug.trim() === '') {
+      return null;
+    }
+    const normalized = rawSlug.trim().toLowerCase();
+    const requiredKind =
+      txType === 'income'
+        ? 'income'
+        : txType === 'expense'
+          ? 'expense'
+          : undefined;
+    return this.resolveValidSlug(userId, normalized, normalized, requiredKind);
   }
 
   private async ensureOwnership(userId: string, categoryId: string) {

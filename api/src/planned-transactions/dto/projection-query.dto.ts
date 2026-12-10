@@ -29,4 +29,14 @@ export class ProjectionQueryDto {
   @IsOptional()
   @IsString()
   count?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Include expected everyday discretionary spending spread evenly per day (default true)',
+    default: 'true',
+    example: 'true',
+  })
+  @IsOptional()
+  @IsIn(['true', 'false', '1', '0'])
+  includeEveryday?: string;
 }

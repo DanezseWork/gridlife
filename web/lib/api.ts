@@ -287,19 +287,33 @@ export interface Transaction {
   type: "income" | "expense" | "transfer";
   category: string;
   excludeFromFlex: boolean;
+  isAdjustment: boolean;
   note: string | null;
   date: string;
   createdAt: string;
   fromWallet: { id: string; name: string; currency: string } | null;
   toWallet: { id: string; name: string; currency: string } | null;
+  occurrence?: {
+    id: string;
+    plannedTransactionId: string;
+    dueDate: string;
+  } | null;
+  linkedOccurrence?: {
+    plannedTransactionId: string;
+    dueDate: string;
+    note: string | null;
+  };
 }
 
 export type PlannedKind = "scheduled" | "recurring";
 export type PlannedFrequency = "weekly" | "monthly" | "yearly";
+export type PlannedOccurrenceStatus = "expected" | "late";
 
 export interface PlannedTransaction {
   id: string;
   type: "income" | "expense" | "transfer";
+  category: string | null;
+  autoPost: boolean;
   amount: string;
   note: string | null;
   fromWalletId: string | null;
@@ -320,6 +334,8 @@ export interface PlannedQueueItem {
   plannedTransactionId: string;
   kind: PlannedKind;
   type: "income" | "expense" | "transfer";
+  category: string | null;
+  autoPost: boolean;
   amount: string;
   note: string | null;
   fromWalletId: string | null;
@@ -332,7 +348,9 @@ export interface PlannedQueueItem {
   scheduleDays: Record<string, unknown> | null;
   startDate: string | null;
   endDate: string | null;
+  dueDate: string | null;
   nextDueDate: string | null;
+  occurrenceStatus: PlannedOccurrenceStatus | null;
   scheduleSummary: string;
 }
 
@@ -341,12 +359,91 @@ export type ProjectionUnit = "week" | "month" | "year";
 export interface NetworkProjectionRange {
   unit: ProjectionUnit;
   count: number;
+  includeEveryday?: boolean;
 }
 
 export interface NetworkProjectionPoint {
   date: string;
   label: string;
   totals: Record<string, number>;
+}
+
+export interface NetworkProjectionAssumptions {
+  currency: string;
+  incomePerMonth: number;
+  billsPerMonth: number;
+  everydayPerMonth: number;
+  netPerMonth: number;
+}
+
+export interface NetworkProjectionResponse {
+  points: NetworkProjectionPoint[];
+  assumptions: NetworkProjectionAssumptions;
+}
+
+export interface FinanceSourceBreakdownItem {
+  slug: string;
+  name: string;
+  color: string;
+  icon: string;
+  amount: number;
+}
+
+export interface FinanceOtherCurrencySummary {
+  currency: string;
+  balance: number;
+  received: {
+    total: number;
+    bySource: FinanceSourceBreakdownItem[];
+  };
+  expected: {
+    total: number;
+    bySource: FinanceSourceBreakdownItem[];
+  };
+  spent: {
+    planned: number;
+    everyday: number;
+    total: number;
+  };
+  netThisMonth: number;
+  perMonth: {
+    income: number;
+    bills: number;
+    net: number;
+  };
+}
+
+export interface FinanceSummary {
+  month: string;
+  currency: string;
+  balance: number;
+  received: {
+    total: number;
+    bySource: FinanceSourceBreakdownItem[];
+  };
+  expected: {
+    total: number;
+    bySource: FinanceSourceBreakdownItem[];
+  };
+  spent: {
+    planned: number;
+    everyday: number;
+    total: number;
+  };
+  netThisMonth: number;
+  perMonth: {
+    income: number;
+    bills: number;
+    discretionary: number;
+    net: number;
+    savingsRate: number | null;
+  };
+  projected: {
+    m3: number;
+    m6: number;
+    m12: number;
+  };
+  otherCurrencies: FinanceOtherCurrencySummary[];
 }
 
 export const STUDY_SESSION_KINDS = [
@@ -738,6 +835,8 @@ export const apiPaths = {
   wallets: "/wallets",
   transactions: "/transactions",
   plannedQueue: "/planned-transactions/queue",
+  financeSummary: (month: string) =>
+    `/finance/summary?month=${encodeURIComponent(month)}`,
   studyOverview: "/study/overview",
   studyDecks: "/study/decks",
   studyMaterials: "/study/materials",
@@ -1107,6 +1206,25 @@ export const api = {
       method: "DELETE",
     }),
 
+  adjustWalletBalance: (
+    walletId: string,
+    data: {
+      targetBalance: number;
+      note?: string;
+      date?: string;
+    },
+  ) =>
+    request<{ wallet: Wallet; transaction: Transaction | null }>(
+      `/wallets/${walletId}/adjust-balance`,
+      {
+        method: "POST",
+        body: JSON.stringify(data),
+      },
+    ),
+
+  getFinanceSummary: (month: string) =>
+    request<FinanceSummary>(apiPaths.financeSummary(month)),
+
   getTransactions: () => request<Transaction[]>(apiPaths.transactions),
 
   createTransaction: (data: {
@@ -1115,6 +1233,7 @@ export const api = {
     date: string;
     category?: string;
     excludeFromFlex?: boolean;
+    isAdjustment?: boolean;
     note?: string;
     fromWalletId?: string;
     toWalletId?: string;
@@ -1124,18 +1243,48 @@ export const api = {
       body: JSON.stringify(data),
     }),
 
+  updateTransaction: (
+    transactionId: string,
+    data: {
+      type?: "income" | "expense" | "transfer";
+      amount?: number;
+      date?: string;
+      category?: string;
+      excludeFromFlex?: boolean;
+      isAdjustment?: boolean;
+      note?: string | null;
+      fromWalletId?: string | null;
+      toWalletId?: string | null;
+    },
+  ) =>
+    request<Transaction>(`/transactions/${transactionId}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
+
+  deleteTransaction: (transactionId: string) =>
+    request<{ deleted: boolean; id: string }>(`/transactions/${transactionId}`, {
+      method: "DELETE",
+    }),
+
   getPlannedTransactions: () =>
     request<PlannedTransaction[]>("/planned-transactions"),
 
   getPlannedQueue: () => request<PlannedQueueItem[]>(apiPaths.plannedQueue),
 
-  getNetworkProjection: ({ unit, count }: NetworkProjectionRange) =>
-    request<NetworkProjectionPoint[]>(
-      `/planned-transactions/projection?unit=${unit}&count=${count}`,
+  getNetworkProjection: ({
+    unit,
+    count,
+    includeEveryday = true,
+  }: NetworkProjectionRange) =>
+    request<NetworkProjectionResponse>(
+      `/planned-transactions/projection?unit=${unit}&count=${count}&includeEveryday=${includeEveryday ? "true" : "false"}`,
     ),
 
   createPlannedTransaction: (data: {
     type: "income" | "expense" | "transfer";
+    category?: string;
+    autoPost?: boolean;
     amount: number;
     note?: string;
     fromWalletId?: string;
@@ -1159,6 +1308,10 @@ export const api = {
     data: {
       amount?: number;
       note?: string;
+      category?: string | null;
+      autoPost?: boolean;
+      fromWalletId?: string;
+      toWalletId?: string;
       active?: boolean;
       scheduledDate?: string;
       frequency?: PlannedFrequency;
@@ -1173,6 +1326,48 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify(data),
     }),
+
+  receivePlannedOccurrence: (
+    id: string,
+    dueDate: string,
+    data?: {
+      amount?: number;
+      date?: string;
+      walletId?: string;
+      note?: string;
+    },
+  ) =>
+    request<{
+      idempotent: boolean;
+      occurrence: {
+        id: string;
+        plannedTransactionId: string;
+        dueDate: string;
+        transactionId: string;
+        skippedAt: null;
+      };
+      transaction: Transaction;
+    }>(
+      `/planned-transactions/${id}/occurrences/${encodeURIComponent(dueDate)}/receive`,
+      {
+        method: "POST",
+        body: JSON.stringify(data ?? {}),
+      },
+    ),
+
+  skipPlannedOccurrence: (id: string, dueDate: string) =>
+    request<{
+      id: string;
+      plannedTransactionId: string;
+      dueDate: string;
+      transactionId: string | null;
+      skippedAt: string;
+    }>(
+      `/planned-transactions/${id}/occurrences/${encodeURIComponent(dueDate)}/skip`,
+      {
+        method: "POST",
+      },
+    ),
 
   deletePlannedTransaction: (id: string) =>
     request<void>(`/planned-transactions/${id}`, {

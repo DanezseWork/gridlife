@@ -3,16 +3,20 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { Plus } from "lucide-react";
+import { CashFlowCard } from "@/components/cash-flow-card";
+import { EditTransactionSheet } from "@/components/edit-transaction-sheet";
+import { HoloCard } from "@/components/holo-card";
+import { IncomeSourceChips } from "@/components/income-source-chips";
 import { NetworkChart } from "@/components/network-chart";
 import { NetworkPredictionChart } from "@/components/network-prediction-chart";
 import { NetworkTotals } from "@/components/network-totals";
-import { PlannedQueueTable } from "@/components/planned-queue-table";
-import { ScheduleFields } from "@/components/schedule-fields";
-import { TransactionsTable } from "@/components/transactions-table";
-import { HoloCard } from "@/components/holo-card";
 import { PageContainer } from "@/components/page-container";
+import { PlannedQueueTable } from "@/components/planned-queue-table";
 import { ScanlineSkeleton } from "@/components/scanline-skeleton";
-import { WalletDialog } from "@/components/wallet-dialog";
+import { ScheduleFields } from "@/components/schedule-fields";
+import { SelectPicker } from "@/components/select-picker";
+import { ToggleSwitch } from "@/components/toggle-switch";
+import { TransactionsTable } from "@/components/transactions-table";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -22,14 +26,14 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { SelectPicker } from "@/components/select-picker";
-import { ToggleSwitch } from "@/components/toggle-switch";
+import { WalletDialog } from "@/components/wallet-dialog";
 import {
   api,
   ApiError,
   apiPaths,
   peekCached,
   type Category,
+  type FinanceSummary,
   type PlannedQueueItem,
   type Transaction,
   type Wallet,
@@ -38,8 +42,8 @@ import { getReadableItemColor } from "@/lib/color-utils";
 import { formatMoney, resolveCurrency } from "@/lib/currencies";
 import { getTodayKey, getTomorrowKey, parseDateKey } from "@/lib/dates";
 import { nextHabitColor } from "@/lib/habit-colors";
-import { getWalletIconComponent } from "@/lib/wallet-icons";
 import { cn } from "@/lib/utils";
+import { getWalletIconComponent } from "@/lib/wallet-icons";
 import { useThemeStore } from "@/store/theme";
 
 function formatTodayLabel(): string {
@@ -125,15 +129,18 @@ function WalletGrid({
   );
 }
 
-function hasCachedFinanceData(): boolean {
+function hasCachedFinanceData(month: string): boolean {
   return (
     peekCached(apiPaths.wallets) !== undefined &&
     peekCached(apiPaths.transactions) !== undefined &&
-    peekCached(apiPaths.plannedQueue) !== undefined
+    peekCached(apiPaths.plannedQueue) !== undefined &&
+    peekCached(apiPaths.financeSummary(month)) !== undefined
   );
 }
 
 export default function FinancePage() {
+  const currentMonth = getTodayKey().slice(0, 7);
+
   const [wallets, setWallets] = useState<Wallet[]>(
     () => peekCached<Wallet[]>(apiPaths.wallets) ?? [],
   );
@@ -143,29 +150,44 @@ export default function FinancePage() {
   const [plannedQueue, setPlannedQueue] = useState<PlannedQueueItem[]>(
     () => peekCached<PlannedQueueItem[]>(apiPaths.plannedQueue) ?? [],
   );
+  const [financeSummary, setFinanceSummary] = useState<FinanceSummary | null>(
+    () =>
+      peekCached<FinanceSummary>(apiPaths.financeSummary(currentMonth)) ?? null,
+  );
   const [categories, setCategories] = useState<Category[]>(
     () => peekCached<Category[]>(apiPaths.categories) ?? [],
   );
-  const [loading, setLoading] = useState(() => !hasCachedFinanceData());
+  const [loading, setLoading] = useState(
+    () => !hasCachedFinanceData(currentMonth),
+  );
   const [loadError, setLoadError] = useState<string | null>(null);
   const [txDialogOpen, setTxDialogOpen] = useState(false);
   const [walletDialogOpen, setWalletDialogOpen] = useState(false);
   const [editingWallet, setEditingWallet] = useState<Wallet | null>(null);
+  const [editingTransaction, setEditingTransaction] =
+    useState<Transaction | null>(null);
 
-  const [txTiming, setTxTiming] = useState<"now" | "scheduled" | "recurring">("now");
-  const [txType, setTxType] = useState<"income" | "expense" | "transfer">("expense");
+  const [txTiming, setTxTiming] = useState<"now" | "scheduled" | "recurring">(
+    "now",
+  );
+  const [txType, setTxType] = useState<"income" | "expense" | "transfer">(
+    "expense",
+  );
   const [category, setCategory] = useState<string>("other");
+  const [autoPost, setAutoPost] = useState<boolean>(true);
   const [excludeFromFlex, setExcludeFromFlex] = useState(false);
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   const [date, setDate] = useState(getTodayKey());
   const [scheduledDate, setScheduledDate] = useState(getTomorrowKey());
-  const [frequency, setFrequency] = useState<"weekly" | "monthly" | "yearly">("monthly");
+  const [frequency, setFrequency] = useState<"weekly" | "monthly" | "yearly">(
+    "monthly",
+  );
   const [weeklyDays, setWeeklyDays] = useState<number[]>([1]);
   const [monthlyDays, setMonthlyDays] = useState<number[]>([1]);
-  const [yearlyDays, setYearlyDays] = useState<Array<{ month: number; day: number }>>([
-    { month: 1, day: 1 },
-  ]);
+  const [yearlyDays, setYearlyDays] = useState<
+    Array<{ month: number; day: number }>
+  >([{ month: 1, day: 1 }]);
   const [recurringStartDate, setRecurringStartDate] = useState(getTodayKey());
   const [recurringEndDate, setRecurringEndDate] = useState("");
   const [fromWalletId, setFromWalletId] = useState("");
@@ -173,46 +195,55 @@ export default function FinancePage() {
   const [overdraftConfirmOpen, setOverdraftConfirmOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  const loadData = useCallback(async (options?: { silent?: boolean }) => {
-    // With a cached copy on screen, refresh quietly instead of showing skeletons.
-    const hasCached = hasCachedFinanceData();
-    const showSkeleton = !options?.silent && !hasCached;
-    if (showSkeleton) {
-      setLoading(true);
-    }
-    setLoadError(null);
-    try {
-      const [w, t, queue, cats] = await Promise.all([
-        api.getWallets(),
-        api.getTransactions(),
-        api.getPlannedQueue(),
-        api.getCategories().catch(() => [] as Category[]),
-      ]);
-      setWallets(w);
-      setTransactions(t);
-      setPlannedQueue(queue);
-      if (cats.length > 0) {
-        setCategories(cats);
-      }
-      setEditingWallet((current) =>
-        current ? w.find((wallet) => wallet.id === current.id) ?? null : null,
-      );
-      if (w.length > 0) setFromWalletId((current) => current || w[0].id);
-      if (w.length > 1) setToWalletId((current) => current || w[1].id);
-    } catch (error) {
-      if (!options?.silent && !hasCached) {
-        setLoadError(
-          error instanceof ApiError
-            ? error.message
-            : "Failed to load finance data",
-        );
-      }
-    } finally {
+  const loadData = useCallback(
+    async (options?: { silent?: boolean }) => {
+      const month = getTodayKey().slice(0, 7);
+      const hasCached = hasCachedFinanceData(month);
+      const showSkeleton = !options?.silent && !hasCached;
       if (showSkeleton) {
-        setLoading(false);
+        setLoading(true);
       }
-    }
-  }, []);
+      setLoadError(null);
+      try {
+        const [w, t, queue, summary, cats] = await Promise.all([
+          api.getWallets(),
+          api.getTransactions(),
+          api.getPlannedQueue(),
+          api.getFinanceSummary(month).catch(() => null),
+          api.getCategories().catch(() => [] as Category[]),
+        ]);
+        setWallets(w);
+        setTransactions(t);
+        setPlannedQueue(queue);
+        if (summary) {
+          setFinanceSummary(summary);
+        }
+        if (cats.length > 0) {
+          setCategories(cats);
+        }
+        setEditingWallet((current) =>
+          current ? (w.find((wallet) => wallet.id === current.id) ?? null) : null,
+        );
+        if (w.length > 0) {
+          setFromWalletId((current) => current || w[0].id);
+          setToWalletId((current) => current || (w[1]?.id ?? w[0].id));
+        }
+      } catch (error) {
+        if (!options?.silent && !hasCached) {
+          setLoadError(
+            error instanceof ApiError
+              ? error.message
+              : "Failed to load finance data",
+          );
+        }
+      } finally {
+        if (showSkeleton) {
+          setLoading(false);
+        }
+      }
+    },
+    [],
+  );
 
   const fromWallet = useMemo(
     () => wallets.find((wallet) => wallet.id === fromWalletId),
@@ -249,11 +280,13 @@ export default function FinancePage() {
 
   const categoryOptions = useMemo(() => {
     const filtered = categories.filter((c) => {
+      if (c.archivedAt) return false;
       if (txType === "income") return c.kind === "income" || c.kind === "both";
       if (txType === "expense") return c.kind === "expense" || c.kind === "both";
       return true;
     });
-    const source = filtered.length > 0 ? filtered : categories;
+    const source =
+      filtered.length > 0 ? filtered : categories.filter((c) => !c.archivedAt);
     if (source.length === 0) {
       return [
         {
@@ -269,33 +302,45 @@ export default function FinancePage() {
     if (categoryOptions.some((opt) => opt.value === category)) {
       return category;
     }
-    const preferred = txType === "income" ? "income" : "other";
+    const preferred =
+      txType === "income"
+        ? "income"
+        : txTiming !== "now" && txType === "expense"
+          ? "bills"
+          : "other";
     const match = categoryOptions.find((opt) => opt.value === preferred);
     return match ? match.value : (categoryOptions[0]?.value ?? preferred);
-  }, [category, categoryOptions, txType]);
+  }, [category, categoryOptions, txType, txTiming]);
 
   useEffect(() => {
     let cancelled = false;
-    const hadCached = hasCachedFinanceData();
+    const month = getTodayKey().slice(0, 7);
+    const hadCached = hasCachedFinanceData(month);
     Promise.all([
       api.getWallets(),
       api.getTransactions(),
       api.getPlannedQueue(),
+      api.getFinanceSummary(month).catch(() => null),
       api.getCategories().catch(() => [] as Category[]),
     ])
-      .then(([w, t, queue, cats]) => {
+      .then(([w, t, queue, summary, cats]) => {
         if (cancelled) return;
         setWallets(w);
         setTransactions(t);
         setPlannedQueue(queue);
+        if (summary) {
+          setFinanceSummary(summary);
+        }
         if (cats.length > 0) {
           setCategories(cats);
         }
         setEditingWallet((current) =>
-          current ? w.find((wallet) => wallet.id === current.id) ?? null : null,
+          current ? (w.find((wallet) => wallet.id === current.id) ?? null) : null,
         );
-        if (w.length > 0) setFromWalletId((current) => current || w[0].id);
-        if (w.length > 1) setToWalletId((current) => current || w[1].id);
+        if (w.length > 0) {
+          setFromWalletId((current) => current || w[0].id);
+          setToWalletId((current) => current || (w[1]?.id ?? w[0].id));
+        }
       })
       .catch((error) => {
         if (!cancelled && !hadCached) {
@@ -314,6 +359,13 @@ export default function FinancePage() {
     };
   }, []);
 
+  function handleCategoryCreated(created: Category) {
+    setCategories((prev) => {
+      const withoutDup = prev.filter((c) => c.id !== created.id);
+      return [...withoutDup, created];
+    });
+  }
+
   async function handleCreateTransaction() {
     setSubmitting(true);
     try {
@@ -326,7 +378,9 @@ export default function FinancePage() {
           excludeFromFlex: txType === "expense" ? excludeFromFlex : false,
           note: note || undefined,
           fromWalletId:
-            txType === "expense" || txType === "transfer" ? fromWalletId : undefined,
+            txType === "expense" || txType === "transfer"
+              ? fromWalletId
+              : undefined,
           toWalletId:
             txType === "income"
               ? toWalletId
@@ -338,10 +392,14 @@ export default function FinancePage() {
       } else {
         await api.createPlannedTransaction({
           type: txType,
+          category: txType === "transfer" ? undefined : effectiveCategory,
+          autoPost: txType === "income" ? autoPost : true,
           amount: parseFloat(amount),
           note: note || undefined,
           fromWalletId:
-            txType === "expense" || txType === "transfer" ? fromWalletId : undefined,
+            txType === "expense" || txType === "transfer"
+              ? fromWalletId
+              : undefined,
           toWalletId:
             txType === "income"
               ? toWalletId
@@ -351,13 +409,23 @@ export default function FinancePage() {
           kind: txTiming === "scheduled" ? "scheduled" : "recurring",
           scheduledDate: txTiming === "scheduled" ? scheduledDate : undefined,
           frequency: txTiming === "recurring" ? frequency : undefined,
-          weeklyDays: txTiming === "recurring" && frequency === "weekly" ? weeklyDays : undefined,
+          weeklyDays:
+            txTiming === "recurring" && frequency === "weekly"
+              ? weeklyDays
+              : undefined,
           monthlyDays:
-            txTiming === "recurring" && frequency === "monthly" ? monthlyDays : undefined,
+            txTiming === "recurring" && frequency === "monthly"
+              ? monthlyDays
+              : undefined,
           yearlyDays:
-            txTiming === "recurring" && frequency === "yearly" ? yearlyDays : undefined,
+            txTiming === "recurring" && frequency === "yearly"
+              ? yearlyDays
+              : undefined,
           startDate: txTiming === "recurring" ? recurringStartDate : undefined,
-          endDate: txTiming === "recurring" && recurringEndDate ? recurringEndDate : undefined,
+          endDate:
+            txTiming === "recurring" && recurringEndDate
+              ? recurringEndDate
+              : undefined,
         });
       }
       setAmount("");
@@ -384,6 +452,48 @@ export default function FinancePage() {
     await loadData({ silent: true });
   }
 
+  async function handleReceiveOccurrence(
+    plannedTransactionId: string,
+    dueDate: string,
+    data: { amount: number; date: string; walletId: string },
+  ) {
+    await api.receivePlannedOccurrence(plannedTransactionId, dueDate, data);
+    void api.getCheckin(data.date).catch(() => undefined);
+    await loadData({ silent: true });
+  }
+
+  async function handleSkipOccurrence(
+    plannedTransactionId: string,
+    dueDate: string,
+  ) {
+    await api.skipPlannedOccurrence(plannedTransactionId, dueDate);
+    await loadData({ silent: true });
+  }
+
+  async function handleUpdateTransaction(
+    txId: string,
+    data: {
+      type: "income" | "expense" | "transfer";
+      amount: number;
+      date: string;
+      category: string;
+      excludeFromFlex: boolean;
+      isAdjustment: boolean;
+      note: string | null;
+      fromWalletId: string | null;
+      toWalletId: string | null;
+    },
+  ) {
+    await api.updateTransaction(txId, data);
+    void api.getCheckin(data.date).catch(() => undefined);
+    await loadData({ silent: true });
+  }
+
+  async function handleDeleteTransaction(txId: string) {
+    await api.deleteTransaction(txId);
+    await loadData({ silent: true });
+  }
+
   async function handleCreateWallet(data: {
     name: string;
     color: string;
@@ -405,6 +515,14 @@ export default function FinancePage() {
     },
   ) {
     await api.updateWallet(walletId, data);
+    await loadData({ silent: true });
+  }
+
+  async function handleAdjustWalletBalance(
+    walletId: string,
+    data: { targetBalance: number; note?: string },
+  ) {
+    await api.adjustWalletBalance(walletId, data);
     await loadData({ silent: true });
   }
 
@@ -445,7 +563,14 @@ export default function FinancePage() {
     !invalidScheduledDate &&
     !invalidRecurringSchedule &&
     !submitting &&
-    !(txType === "transfer" && (transferTargets.length === 0 || !effectiveToWalletId));
+    !(txType === "income" && !toWalletId) &&
+    !(txType === "expense" && !fromWalletId) &&
+    !(
+      txType === "transfer" &&
+      (transferTargets.length === 0 || !effectiveToWalletId)
+    );
+
+  const predictionRefreshKey = `${plannedQueue.length}:${transactions.length}:${financeSummary?.balance ?? 0}:${financeSummary?.perMonth.net ?? 0}`;
 
   return (
     <PageContainer>
@@ -505,10 +630,11 @@ export default function FinancePage() {
           <>
             <div className="mb-8 space-y-8">
               <NetworkTotals wallets={wallets} />
+              <CashFlowCard summary={financeSummary} />
               <NetworkChart wallets={wallets} transactions={transactions} />
               <NetworkPredictionChart
                 wallets={wallets}
-                refreshKey={plannedQueue.length}
+                refreshKey={predictionRefreshKey}
               />
             </div>
             <div className="space-y-8">
@@ -529,7 +655,10 @@ export default function FinancePage() {
               <PlannedQueueTable
                 queue={plannedQueue}
                 wallets={wallets}
+                categories={categories}
                 onDeactivate={handleDeactivatePlanned}
+                onReceive={handleReceiveOccurrence}
+                onSkip={handleSkipOccurrence}
               />
 
               <section className="space-y-3">
@@ -540,6 +669,7 @@ export default function FinancePage() {
                   transactions={transactions}
                   wallets={wallets}
                   categories={categories}
+                  onSelectTransaction={setEditingTransaction}
                 />
               </section>
             </div>
@@ -569,7 +699,12 @@ export default function FinancePage() {
                   <button
                     key={value}
                     type="button"
-                    onClick={() => setTxTiming(value)}
+                    onClick={() => {
+                      setTxTiming(value);
+                      if (value !== "now" && txType === "expense" && category === "other") {
+                        setCategory("bills");
+                      }
+                    }}
                     className={cn(
                       "min-h-11 flex-1 rounded-lg border px-2 py-2 text-xs transition-colors sm:min-w-24 sm:text-sm",
                       txTiming === value
@@ -591,8 +726,12 @@ export default function FinancePage() {
                       setTxType(t);
                       if (t === "income") {
                         setCategory("income");
-                      } else if (t === "expense" && category === "income") {
-                        setCategory("other");
+                        setAutoPost(false);
+                      } else {
+                        setAutoPost(true);
+                        if (t === "expense") {
+                          setCategory(txTiming === "now" ? "other" : "bills");
+                        }
                       }
                     }}
                     className={cn(
@@ -638,15 +777,19 @@ export default function FinancePage() {
                   <div className="space-y-2 sm:col-span-1">
                     <Label>To wallet</Label>
                     <SelectPicker
-                      value={txType === "transfer" ? effectiveToWalletId : toWalletId}
+                      value={
+                        txType === "transfer" ? effectiveToWalletId : toWalletId
+                      }
                       onChange={setToWalletId}
-                      disabled={txType === "transfer" && transferTargets.length === 0}
-                      options={(txType === "transfer" ? transferTargets : wallets).map(
-                        (w) => ({
-                          value: w.id,
-                          label: `${w.name} (${resolveCurrency(w.currency)})`,
-                        }),
-                      )}
+                      disabled={
+                        txType === "transfer" && transferTargets.length === 0
+                      }
+                      options={(
+                        txType === "transfer" ? transferTargets : wallets
+                      ).map((w) => ({
+                        value: w.id,
+                        label: `${w.name} (${resolveCurrency(w.currency)})`,
+                      }))}
                     />
                   </div>
                 )}
@@ -654,21 +797,37 @@ export default function FinancePage() {
 
               {txType === "transfer" && transferTargets.length === 0 && (
                 <p className="text-xs text-[var(--color-expense)]">
-                  No other wallets share {fromCurrency}. Add another {fromCurrency}{" "}
-                  wallet to transfer.
+                  No other wallets share {fromCurrency}. Add another{" "}
+                  {fromCurrency} wallet to transfer.
                 </p>
               )}
 
-              {txType === "expense" && txTiming === "now" && expenseExceedsBalance && (
-                <p className="text-xs text-[var(--color-expense)]">
-                  This expense exceeds the wallet balance. You&apos;ll be asked to
-                  confirm before creating it.
-                </p>
+              {txType === "expense" &&
+                txTiming === "now" &&
+                expenseExceedsBalance && (
+                  <p className="text-xs text-[var(--color-expense)]">
+                    This expense exceeds the wallet balance. You&apos;ll be asked
+                    to confirm before creating it.
+                  </p>
+                )}
+
+              {txType === "income" && (
+                <IncomeSourceChips
+                  categories={categories}
+                  value={effectiveCategory}
+                  onChange={setCategory}
+                  onCategoryCreated={handleCategoryCreated}
+                />
               )}
 
               {txTiming === "now" ? (
                 <div className="space-y-4">
-                  <div className="grid gap-4 sm:grid-cols-2">
+                  <div
+                    className={cn(
+                      "grid gap-4",
+                      txType === "expense" && "sm:grid-cols-2",
+                    )}
+                  >
                     <div className="space-y-2">
                       <Label>Date</Label>
                       <Input
@@ -679,14 +838,16 @@ export default function FinancePage() {
                         className="min-h-11 sm:min-h-12"
                       />
                     </div>
-                    <div className="space-y-2">
-                      <Label>Category</Label>
-                      <SelectPicker
-                        value={effectiveCategory}
-                        onChange={(val) => setCategory(val)}
-                        options={categoryOptions}
-                      />
-                    </div>
+                    {txType === "expense" && (
+                      <div className="space-y-2">
+                        <Label>Category</Label>
+                        <SelectPicker
+                          value={effectiveCategory}
+                          onChange={(val) => setCategory(val)}
+                          options={categoryOptions}
+                        />
+                      </div>
+                    )}
                   </div>
                   <div className="space-y-2">
                     <Label>Note (optional)</Label>
@@ -727,6 +888,17 @@ export default function FinancePage() {
                 </div>
               ) : (
                 <>
+                  {txType === "expense" && (
+                    <div className="space-y-2">
+                      <Label>Category</Label>
+                      <SelectPicker
+                        value={effectiveCategory}
+                        onChange={(val) => setCategory(val)}
+                        options={categoryOptions}
+                      />
+                    </div>
+                  )}
+
                   <ScheduleFields
                     timing={txTiming}
                     scheduledDate={scheduledDate}
@@ -745,6 +917,31 @@ export default function FinancePage() {
                     endDate={recurringEndDate}
                     onEndDateChange={setRecurringEndDate}
                   />
+
+                  {txType === "income" && (
+                    <div
+                      className="flex items-center justify-between gap-3 rounded-xl px-3 py-2.5"
+                      style={{
+                        background: "var(--color-surface-subtle)",
+                        border: "1px solid var(--color-border)",
+                      }}
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-medium sm:text-sm">
+                          Post automatically on the date?
+                        </p>
+                        <p className="text-[11px] opacity-55">
+                          Off: it shows as Expected until you mark it received
+                        </p>
+                      </div>
+                      <ToggleSwitch
+                        checked={autoPost}
+                        onCheckedChange={setAutoPost}
+                        aria-label="Post automatically on the date?"
+                      />
+                    </div>
+                  )}
+
                   <div className="space-y-2">
                     <Label>Note (optional)</Label>
                     <Input
@@ -778,7 +975,7 @@ export default function FinancePage() {
                 onClick={handleCreateClick}
                 disabled={!canCreateTransaction}
                 variant="accent"
-                className="w-full min-h-11 sm:min-h-12"
+                className="min-h-11 w-full sm:min-h-12"
               >
                 {submitting
                   ? "Creating…"
@@ -792,7 +989,10 @@ export default function FinancePage() {
           </DialogContent>
         </Dialog>
 
-        <Dialog open={overdraftConfirmOpen} onOpenChange={setOverdraftConfirmOpen}>
+        <Dialog
+          open={overdraftConfirmOpen}
+          onOpenChange={setOverdraftConfirmOpen}
+        >
           <DialogContent className="sm:max-w-md">
             <DialogHeader>
               <DialogTitle>Confirm overdraft expense</DialogTitle>
@@ -849,6 +1049,16 @@ export default function FinancePage() {
           </DialogContent>
         </Dialog>
 
+        <EditTransactionSheet
+          transaction={editingTransaction}
+          wallets={wallets}
+          categories={categories}
+          onClose={() => setEditingTransaction(null)}
+          onCategoryCreated={handleCategoryCreated}
+          onSave={handleUpdateTransaction}
+          onDelete={handleDeleteTransaction}
+        />
+
         <WalletDialog
           open={walletDialogOpen || editingWallet !== null}
           onOpenChange={(open) => {
@@ -860,6 +1070,7 @@ export default function FinancePage() {
           wallet={editingWallet}
           onCreate={handleCreateWallet}
           onUpdate={handleUpdateWallet}
+          onAdjustBalance={handleAdjustWalletBalance}
           onDelete={handleDeleteWallet}
           defaultColor={nextHabitColor(wallets.length)}
         />

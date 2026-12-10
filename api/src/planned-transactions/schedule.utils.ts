@@ -1,7 +1,7 @@
 import {
   formatDateKeyUtc,
   parseDateKey,
-  todayDateKeyUtc,
+  todayDateKey,
 } from '../common/date.utils';
 import type {
   PlannedFrequency,
@@ -63,7 +63,7 @@ function clampDay(year: number, month: number, day: number): string {
 }
 
 function recurringStartDate(rule: PlannedRuleInput): string {
-  return rule.startDate ?? todayDateKeyUtc();
+  return rule.startDate ?? todayDateKey();
 }
 
 function recurringEndDate(rule: PlannedRuleInput, horizon: string): string {
@@ -124,10 +124,12 @@ function monthlyOccurrences(
   let month = utcMonth(start);
 
   while (true) {
-    for (const day of days.sort((a, b) => a - b)) {
+    const sortedDays = [...new Set(days)].sort((a, b) => a - b);
+    for (const day of sortedDays) {
       const candidate = clampDay(year, month, day);
       if (compareDateKeys(candidate, start) < 0) continue;
-      if (compareDateKeys(candidate, end) > 0) return dates;
+      if (compareDateKeys(candidate, end) > 0)
+        return Array.from(new Set(dates));
       dates.push(candidate);
     }
 
@@ -143,7 +145,7 @@ function monthlyOccurrences(
     }
   }
 
-  return dates;
+  return Array.from(new Set(dates));
 }
 
 function yearlyOccurrences(
@@ -175,7 +177,9 @@ function yearlyOccurrences(
     }
   }
 
-  return dates.sort((left, right) => compareDateKeys(left, right));
+  return Array.from(new Set(dates)).sort((left, right) =>
+    compareDateKeys(left, right),
+  );
 }
 
 export function generateOccurrenceDates(
@@ -238,9 +242,13 @@ function monthEndAfterOffset(fromDate: string, monthOffset: number): string {
   return clampDay(year, month, daysInMonth(year, month));
 }
 
-export function projectionHorizon(unit: ProjectionUnit, count = 1): string {
+export function projectionHorizon(
+  unit: ProjectionUnit,
+  count = 1,
+  refToday = todayDateKey(),
+): string {
   const safeCount = clampProjectionCount(unit, count);
-  const today = todayDateKeyUtc();
+  const today = refToday;
 
   if (unit === 'week') {
     return addDays(today, safeCount * 7 - 1);
@@ -256,10 +264,14 @@ export function projectionHorizon(unit: ProjectionUnit, count = 1): string {
   return monthEndAfterOffset(today, safeCount * 12);
 }
 
-export function projectionPoints(unit: ProjectionUnit, count = 1): string[] {
+export function projectionPoints(
+  unit: ProjectionUnit,
+  count = 1,
+  refToday = todayDateKey(),
+): string[] {
   const safeCount = clampProjectionCount(unit, count);
-  const today = todayDateKeyUtc();
-  const horizon = projectionHorizon(unit, safeCount);
+  const today = refToday;
+  const horizon = projectionHorizon(unit, safeCount, today);
 
   if (unit === 'week') {
     if (safeCount === 1) {

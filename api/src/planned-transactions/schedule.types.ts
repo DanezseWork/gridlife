@@ -13,10 +13,14 @@ export type ScheduleDays =
   | MonthlyScheduleDays
   | YearlyScheduleDays;
 
+export type PlannedOccurrenceStatus = 'expected' | 'late';
+
 export interface PlannedQueueItem {
   plannedTransactionId: string;
   kind: PlannedKind;
   type: TransactionType;
+  category: string | null;
+  autoPost: boolean;
   amount: string;
   note: string | null;
   fromWalletId: string | null;
@@ -29,6 +33,8 @@ export interface PlannedQueueItem {
   scheduleDays: ScheduleDays | null;
   startDate: string | null;
   endDate: string | null;
+  dueDate: string | null;
   nextDueDate: string | null;
+  occurrenceStatus: PlannedOccurrenceStatus | null;
   scheduleSummary: string;
 }
