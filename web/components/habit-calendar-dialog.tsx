@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Check, ChevronLeft, ChevronRight, EyeOff, Plus } from "lucide-react";
 import {
   Dialog,
@@ -52,17 +52,27 @@ export function HabitCalendarDialog({
   const mode = useThemeStore((state) => state.mode);
   const todayKey = getTodayKey();
   const yesterdayKey = getYesterdayKey();
-  const [viewMonth, setViewMonth] = useState(() => {
+  const currentMonthStart = () => {
     const today = new Date();
     return new Date(today.getFullYear(), today.getMonth(), 1);
-  });
+  };
+  const openKey = `${open ? "open" : "closed"}:${habit?.id ?? ""}`;
+  const [monthState, setMonthState] = useState<{ key: string; month: Date }>(
+    () => ({
+      key: openKey,
+      month: currentMonthStart(),
+    }),
+  );
 
-  useEffect(() => {
-    if (open && habit) {
-      const today = new Date();
-      setViewMonth(new Date(today.getFullYear(), today.getMonth(), 1));
-    }
-  }, [open, habit]);
+  const viewMonth =
+    monthState.key === openKey ? monthState.month : currentMonthStart();
+
+  function setViewMonth(updater: (current: Date) => Date) {
+    setMonthState((prev) => {
+      const base = prev.key === openKey ? prev.month : currentMonthStart();
+      return { key: openKey, month: updater(base) };
+    });
+  }
 
   const monthLabel = viewMonth.toLocaleDateString(undefined, {
     month: "long",

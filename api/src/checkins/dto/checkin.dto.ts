@@ -3,7 +3,6 @@ import {
   IsArray,
   IsBoolean,
   IsIn,
-  IsInt,
   IsNotEmpty,
   IsNumber,
   IsObject,
@@ -11,9 +10,7 @@ import {
   IsString,
   IsUUID,
   Matches,
-  Max,
   MaxLength,
-  Min,
   ValidateIf,
 } from 'class-validator';
 
@@ -172,36 +169,4 @@ export class UpsertCheckinDto {
   @IsString()
   @MaxLength(4000)
   notes?: string | null;
-
-  // Legacy transition fields (kept for expand-window backwards compatibility)
-  @ApiPropertyOptional({ nullable: true })
-  @ValidateIf((_, value) => value !== null && value !== undefined)
-  @IsInt()
-  @Min(1)
-  @Max(366)
-  bibleRecapDay?: number | null;
-
-  @ApiPropertyOptional({ nullable: true })
-  @ValidateIf((_, value) => value !== null && value !== undefined)
-  @IsNumber({ maxDecimalPlaces: 2 })
-  @Min(0)
-  @Max(500)
-  runKm?: number | null;
-
-  @ApiPropertyOptional({ nullable: true })
-  @ValidateIf((_, value) => value !== null && value !== undefined)
-  @IsInt()
-  @Min(0)
-  @Max(86400)
-  runSeconds?: number | null;
-
-  @ApiPropertyOptional({ nullable: true })
-  @ValidateIf((_, value) => value !== null && value !== undefined)
-  @IsString()
-  studySession?: string | null;
-
-  @ApiPropertyOptional({ default: false })
-  @IsOptional()
-  @IsBoolean()
-  phoneOut?: boolean;
 }

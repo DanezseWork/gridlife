@@ -1,41 +1,43 @@
-# Gridlife: instructions for AI coding agents
+# Gridlife: Instructions for AI Coding Agents
 
-Gridlife is the owner's personal, single-user habit, task and finance app. It is live and in daily use, so treat `main` as production.
+Gridlife is an open-source, self-hostable personal dashboard for tasks, habits, structured study, daily check-ins, and personal finance — designed for **one owner per deployment** on free tiers.
 
-Read before changing anything:
-1. [README.md](README.md): features, local setup, env vars
-2. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): production setup and the non-obvious behaviors
-3. [docs/DECISIONS.md](docs/DECISIONS.md): decisions already made; do not reverse them without asking the owner
-4. [docs/ROADMAP.md](docs/ROADMAP.md): what to work on next
+Read these documents before making non-trivial changes:
+1. [`README.md`](README.md) — features, local quickstart, and tech stack
+2. [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — module layout, read-time sync behaviors, timezone headers, caching, and study model
+3. [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) — all environment variables and per-user settings
+4. [`docs/DECISIONS.md`](docs/DECISIONS.md) — architectural decisions and why they exist; do not reverse them silently
+5. [`docs/ROADMAP.md`](docs/ROADMAP.md) — planned work and scope boundaries
 
-## Layout
+## Monorepo Layout
 
-- `api/`: NestJS 11 + Prisma 6 REST API. Deployed to Vercel project `gridlife-api` (region `hnd1`).
-- `web/`: Next.js 16 + React 19 + Tailwind 4, client-rendered pages. Deployed to Vercel project `gridlife`. **This Next.js version has breaking changes from what you may know. Read `web/AGENTS.md` and the guides in `web/node_modules/next/dist/docs/` before using Next APIs.**
-- Database: Supabase Postgres, schema `gridlife` inside a project shared with another app.
+- `api/`: NestJS 11 + Prisma 6 REST API (PostgreSQL 16, schema `gridlife`).
+- `web/`: Next.js 16 + React 19 + Tailwind CSS 4 client-rendered frontend. **Next.js 16 includes breaking changes from older training data — read `web/AGENTS.md` and check `web/node_modules/next/dist/docs/` before introducing Next.js framework APIs.**
+- `docs/` & `examples/`: Public documentation and portable Study Plan Packs.
 
-## Hard rules
+## Hard Rules
 
-- **Free tiers only.** Vercel Hobby, Supabase free, free Apple ID. Do not add paid services or anything that needs a credit card.
-- **Never commit secrets.** No database URLs with passwords, JWT secrets or user credentials in code, docs or commits. The repo is public. Secrets live in Vercel project env vars; locally in `api/.env` and `web/.env.local` (gitignored).
-- **Only touch the `gridlife` schema.** The Supabase database also holds another app's data in other schemas. Never run SQL, migrations or `prisma db push` that could affect them. Never use `prisma migrate reset` or `db push` against production.
-- **Migrations are manual.** Add migrations with `prisma migrate dev` locally. Production is updated by running `prisma migrate deploy` with the Supabase URLs (see ARCHITECTURE.md). Say clearly in your summary when a change needs a migration applied.
-- **Do not run `prisma:seed` against production.**
-- **Notion is the owner's source of truth** for money, tasks and habits. Do not build Notion sync or re-import data unless asked.
-- **Keep it single-user.** No sign-up flow, multi-tenancy or sharing.
-- **Mobile-first.** Design for an iPhone screen first; keep safe-area handling.
+- **Free tiers only.** Everything must run on free tiers (Supabase Free, Vercel Hobby, free Apple ID for sideloaded iOS). Never add required paid services, credit-card dependencies, or mandatory paid APIs.
+- **Never commit secrets or personal data.** No real database URLs, passwords, JWT secrets, live deployment URLs, or personal names/emails in code, docs, seeds, tests, or commits. Use `@example.com` emails, `UTC` default timezones, `USD` default currency, and clearly fake sample data.
+- **Only touch the `gridlife` PostgreSQL schema.** Self-hosters may share a Postgres instance with another app in `public` or other schemas. Never write SQL or migrations that touch schemas outside `gridlife`, keep `REVOKE` statements isolating `gridlife` from `PUBLIC`/`anon`/`authenticated`, and never run `prisma migrate reset` or `prisma db push` against a live database.
+- **Migrations are manual and backwards-safe.** Create migrations locally under `api/prisma/migrations/` (never edit already-merged migrations). Use **expand → migrate → contract** when replacing columns, and state clearly in PR descriptions whenever `npx prisma migrate deploy` must be run before deploying.
+- **Never run `prisma:seed` against production.** `prisma:seed` resets and seeds `demo@example.com` for local development only.
+- **Single owner per deployment.** Do not add multi-tenancy, public sign-up flows, or shared accounts. First-run claiming happens once via `/setup` (`SETUP_TOKEN`) or `npm run create-owner`.
+- **Mobile-first.** Design every screen for a phone viewport (`~390px`) first with touch-friendly targets and safe-area insets, scaling cleanly to desktop.
 
 ## Conventions
 
-- API responses are wrapped `{ data, timestamp }`. Routes need a JWT unless marked `@Public()`.
-- Clients send `X-Timezone-Offset`; the server uses it for "today". Keep sending it from any new client.
-- `GET /tasks` and the planned-transaction reads write to the DB (habit-task sync, auto-posting due bills). Keep those paths set-based and idempotent; avoid per-row round trips, since every query crosses the network to Supabase.
-- Web data goes through `web/lib/api.ts`. For a new GET that a page loads on mount, add its path to `apiPaths`, seed state from `peekCached`, and show a skeleton only when nothing is cached.
-- Wallet balances are computed from transactions, never stored.
-- Run `npm run lint` and `npm run build` in the package you changed. Some lint errors predate Dec 2026 (listed in ROADMAP.md); do not add new ones.
+- **Response envelope & auth:** API responses are wrapped `{ data, timestamp }` by `ResponseInterceptor`. All routes require a Bearer JWT unless decorated with `@Public()`.
+- **Timezones:** Clients send `X-Timezone-Offset` on every request for calendar-day `"today"` resolution; server-side FSRS scheduling and `gridlife.*` SQL functions use `UserSettings.timezone` (`UTC` default). Keep sending `X-Timezone-Offset` from any new client.
+- **Set-based read-time syncs:** `GET /tasks` (diff-based habit-task sync) and planned-transaction reads (due occurrence materialization) can write to Postgres. Keep them set-based and idempotent; avoid per-row network round trips.
+- **Client API cache:** All web requests go through `web/lib/api.ts`. When adding a `GET` loaded on page mount, add its path to `apiPaths`, seed initial state via `peekCached`, and render skeletons only when uncached.
+- **Computed balances & progression:** Wallet balances and Study XP/level/streak are derived on read, never stored as mutable counters.
+- **Dual validation where shared with SQL:** Budget period bounds (`budget-period.utils.ts` ↔ `gridlife._budget_period_bounds`) and Study Session v1 content (`session-content.validator.ts` ↔ `gridlife._validate_session_content`) must stay in parity between TypeScript and PL/pgSQL.
 
-## Workflow
+## Verification & Workflow
 
-- Work on a branch and open a PR. Vercel builds a preview of both projects for every PR; check both are Ready before asking the owner to merge.
-- Merging to `main` deploys to production.
-- Keep the docs current: when you make a decision the owner agrees to, add it to `docs/DECISIONS.md`; when you finish or add roadmap items, update `docs/ROADMAP.md`.
+- Work on a feature branch, use Conventional Commits, and open a Pull Request.
+- Before opening or updating a PR, run:
+  - `cd api && npm run lint && npm test && npm run test:e2e && npm run build`
+  - `cd web && npm run lint && npm run build`
+- Keep documentation in sync with code changes (`docs/CONFIGURATION.md`, `docs/ARCHITECTURE.md`, `docs/ASSISTANT_SQL.md`, `docs/DECISIONS.md`, `docs/ROADMAP.md`).

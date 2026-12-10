@@ -1,4 +1,6 @@
 import 'dotenv/config';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import * as bcrypt from 'bcrypt';
@@ -6,7 +8,7 @@ import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
 import { computeBudgetPeriodBounds } from '../src/common/budget-period.utils';
-import { parseDateKey, todayDateKey } from '../src/common/date.utils';
+import { parseDateKey } from '../src/common/date.utils';
 import { DEFAULT_AREAS, DEFAULT_CATEGORIES } from '../src/common/defaults';
 import { PrismaService } from '../src/prisma.service';
 
@@ -28,7 +30,82 @@ function toIsoDate(val: Date | string | null): string | null {
   return val.toISOString().slice(0, 10);
 }
 
-describe('Public Self-Hostable Expand Step (e2e & SQL)', () => {
+/**
+ * Splits a PostgreSQL script (including dollar-quoted DO $$ ... $$; blocks)
+ * into individual top-level executable SQL statements for $executeRawUnsafe.
+ */
+function splitSqlStatements(sql: string): string[] {
+  const statements: string[] = [];
+  let current = '';
+  let inDollar = false;
+  let inSingleQuote = false;
+  let inLineComment = false;
+
+  for (let i = 0; i < sql.length; i++) {
+    const ch = sql[i];
+    const next = sql[i + 1];
+
+    if (inLineComment) {
+      current += ch;
+      if (ch === '\n') inLineComment = false;
+      continue;
+    }
+
+    if (!inDollar && !inSingleQuote && ch === '-' && next === '-') {
+      inLineComment = true;
+      current += ch;
+      continue;
+    }
+
+    if (!inDollar && ch === "'") {
+      current += ch;
+      if (inSingleQuote && next === "'") {
+        current += next;
+        i += 1;
+      } else {
+        inSingleQuote = !inSingleQuote;
+      }
+      continue;
+    }
+
+    if (!inSingleQuote && ch === '$' && next === '$') {
+      inDollar = !inDollar;
+      current += '$$';
+      i += 1;
+      continue;
+    }
+
+    if (!inDollar && !inSingleQuote && ch === ';') {
+      const trimmed = current.trim();
+      const withoutComments = trimmed
+        .split('\n')
+        .filter((line) => !line.trim().startsWith('--'))
+        .join('\n')
+        .trim();
+      if (withoutComments.length > 0) {
+        statements.push(trimmed);
+      }
+      current = '';
+      continue;
+    }
+
+    current += ch;
+  }
+
+  const trailing = current.trim();
+  const trailingWithoutComments = trailing
+    .split('\n')
+    .filter((line) => !line.trim().startsWith('--'))
+    .join('\n')
+    .trim();
+  if (trailingWithoutComments.length > 0) {
+    statements.push(trailing);
+  }
+
+  return statements;
+}
+
+describe('Public Self-Hostable Release & Contract Migration (e2e & SQL)', () => {
   let app: INestApplication<App>;
   let prisma: PrismaService;
   let ipCounter = 0;
@@ -235,219 +312,259 @@ describe('Public Self-Hostable Expand Step (e2e & SQL)', () => {
     });
   });
 
-  describe('2. Migration backfill (_backfill_expand_data) on legacy fixture DB', () => {
-    it('preserves legacy check-in values, used custom categories/areas, "no spend" notes, spendingLogged, UserSettings budget fields, and links single "Anki" habit to decks', async () => {
-      const password = await bcrypt.hash('legacy-pass', 4);
-      const today = todayDateKey();
-      const dayNoSpend = '2026-05-10';
-      const dayWithTx = '2026-05-11';
-      const dayUnlogged = '2026-05-12';
+  describe('2. Contract migration pre-drop assertion (20261210120000_public_release_contract)', () => {
+    const testSchema = 'contract_migration_assertion_test';
+    const migrationPath = path.resolve(
+      __dirname,
+      '../prisma/migrations/20261210120000_public_release_contract/migration.sql',
+    );
+    const fullMigrationSql = fs.readFileSync(migrationPath, 'utf8');
+    const part3Index = fullMigrationSql.indexOf('-- Part 3:');
+    const contractDdlStatements = splitSqlStatements(
+      part3Index >= 0
+        ? fullMigrationSql.slice(0, part3Index)
+        : fullMigrationSql,
+    );
 
-      // Create legacy-shaped user with 0 categories, 0 areas, 0 checkinFields, onboardedAt = null
-      const user = await prisma.user.create({
-        data: {
-          email: 'legacy@example.com',
-          password,
-          settings: {
-            create: {
-              currency: 'EUR',
-              timezone: 'Europe/Berlin',
-              paydays: [10, 'last'],
-              flexTargetPerHalf: 4200,
-              onboardedAt: null,
-            },
-          },
-          wallets: {
-            create: [{ name: 'Main', currency: 'EUR' }],
-          },
-        },
-        include: { wallets: true },
-      });
-
-      const walletId = user.wallets[0].id;
-
-      // Custom category slug on transaction + custom area slug on task
-      await prisma.transaction.create({
-        data: {
-          userId: user.id,
-          type: 'expense',
-          category: 'coffee_roaster',
-          amount: 14.5,
-          date: parseDateKey(dayWithTx),
-          fromWalletId: walletId,
-        },
-      });
-
-      await prisma.task.create({
-        data: {
-          userId: user.id,
-          title: 'Upgrade home server',
-          date: parseDateKey(today),
-          area: 'homelab',
-        },
-      });
-
-      // Legacy DailyCheckin rows: notice phoneOut is false on all rows -> phone_out CheckinField should NOT be created!
-      await prisma.dailyCheckin.createMany({
-        data: [
-          {
-            userId: user.id,
-            date: parseDateKey(dayNoSpend),
-            bibleRecapDay: 130,
-            runKm: 6.25,
-            runSeconds: 1875,
-            studySession: 'Joins 2',
-            floorDay: true,
-            phoneOut: false,
-            notes: 'Rested well, NO SPEND today',
-          },
-          {
-            userId: user.id,
-            date: parseDateKey(dayWithTx),
-            bibleRecapDay: 131,
-            floorDay: false,
-            phoneOut: false,
-            notes: 'Grabbed beans',
-          },
-          {
-            userId: user.id,
-            date: parseDateKey(dayUnlogged),
-            bibleRecapDay: 132,
-            floorDay: false,
-            phoneOut: false,
-            notes: 'Forgot wallet',
-          },
-        ],
-      });
-
-      // Single habit named "Anki" (mixed case) + unlinked Deck
-      const ankiHabit = await prisma.habit.create({
-        data: {
-          userId: user.id,
-          name: 'Anki',
-          frequency: 'daily',
-        },
-      });
-      const deck = await prisma.deck.create({
-        data: {
-          userId: user.id,
-          title: 'Core Deck',
-          completionHabitId: null,
-        },
-      });
-
-      const loginRes = await request(app.getHttpServer())
-        .post('/auth/login')
-        .set('x-forwarded-for', nextTestIp())
-        .send({ email: 'legacy@example.com', password: 'legacy-pass' })
-        .expect(201);
-      const token = (loginRes.body as { data: { token: string } }).data.token;
-
-      // Measure spendingLogged BEFORE backfill across all 3 dates
-      const beforeSpendStatuses = await Promise.all(
-        [dayNoSpend, dayWithTx, dayUnlogged].map(async (d) => {
-          const r = await request(app.getHttpServer())
-            .get(`/checkins?date=${d}`)
-            .set('Authorization', `Bearer ${token}`)
-            .expect(200);
-          return (r.body as { data: { spendingLogged: boolean } }).data
-            .spendingLogged;
-        }),
+    async function recreatePreContractFixtureSchema() {
+      await prisma.$executeRawUnsafe(
+        `DROP SCHEMA IF EXISTS "${testSchema}" CASCADE`,
       );
-      expect(beforeSpendStatuses).toEqual([true, true, false]);
+      await prisma.$executeRawUnsafe(`CREATE SCHEMA "${testSchema}"`);
+      await prisma.$executeRawUnsafe(`
+        CREATE TABLE "${testSchema}"."DailyCheckin" (
+          "id" TEXT NOT NULL PRIMARY KEY,
+          "userId" TEXT NOT NULL,
+          "date" DATE NOT NULL,
+          "values" JSONB NOT NULL DEFAULT '{}'::jsonb,
+          "noSpend" BOOLEAN NOT NULL DEFAULT false,
+          "bibleRecapDay" INTEGER,
+          "runKm" DECIMAL(6,2),
+          "runSeconds" INTEGER,
+          "studySession" TEXT,
+          "floorDay" BOOLEAN NOT NULL DEFAULT false,
+          "phoneOut" BOOLEAN NOT NULL DEFAULT false,
+          "notes" TEXT
+        )
+      `);
+      await prisma.$executeRawUnsafe(`
+        CREATE TABLE "${testSchema}"."UserSettings" (
+          "id" TEXT NOT NULL PRIMARY KEY,
+          "userId" TEXT NOT NULL UNIQUE,
+          "budgetPeriod" TEXT NOT NULL DEFAULT 'monthly',
+          "periodAnchors" JSONB NOT NULL DEFAULT '[1]'::jsonb,
+          "budgetTarget" DECIMAL(12,2),
+          "flexTargetPerHalf" DECIMAL(12,2),
+          "paydays" JSONB NOT NULL DEFAULT '[15, "last"]'::jsonb,
+          "onboardedAt" TIMESTAMP(3)
+        )
+      `);
+      await prisma.$executeRawUnsafe(`
+        CREATE TABLE "${testSchema}"."CheckinField" (
+          "id" TEXT NOT NULL PRIMARY KEY,
+          "userId" TEXT NOT NULL,
+          "key" TEXT NOT NULL,
+          "archivedAt" TIMESTAMP(3)
+        )
+      `);
+    }
 
-      // Run the exact SQL migration backfill function
-      await prisma.$executeRawUnsafe(`SELECT gridlife._backfill_expand_data()`);
-
-      // 1. Categories: 14 defaults + 'coffee_roaster'
-      const categories = await prisma.category.findMany({
-        where: { userId: user.id },
+    async function executeContractDdlInSchema() {
+      await prisma.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe(
+          `SET LOCAL search_path = "${testSchema}", pg_catalog`,
+        );
+        for (const stmt of contractDdlStatements) {
+          await tx.$executeRawUnsafe(stmt);
+        }
       });
-      const catSlugs = categories.map((c) => c.slug);
-      for (const def of DEFAULT_CATEGORIES) {
-        expect(catSlugs).toContain(def.slug);
-      }
-      expect(catSlugs).toContain('coffee_roaster');
+    }
 
-      // 2. Areas: 6 defaults + 'homelab'
-      const areas = await prisma.area.findMany({
-        where: { userId: user.id },
-      });
-      const areaSlugs = areas.map((a) => a.slug);
-      for (const def of DEFAULT_AREAS) {
-        expect(areaSlugs).toContain(def.slug);
-      }
-      expect(areaSlugs).toContain('homelab');
+    afterEach(async () => {
+      await prisma.$executeRawUnsafe(
+        `DROP SCHEMA IF EXISTS "${testSchema}" CASCADE`,
+      );
+    });
 
-      // 3. CheckinFields: created ONLY for columns with non-null/true data (no phone_out!)
-      const fields = await prisma.checkinField.findMany({
-        where: { userId: user.id },
-        orderBy: { sortOrder: 'asc' },
-      });
-      expect(fields.map((f) => f.key)).toEqual([
-        'bible_recap_day',
-        'study_session',
-        'run_km',
-        'run_seconds',
+    it('fails with RAISE EXCEPTION and preserves legacy columns whenever an unmigrated legacy value exists', async () => {
+      expect(contractDdlStatements.length).toBeGreaterThanOrEqual(4);
+
+      // Case A: unmigrated DailyCheckin.runKm (not present in DailyCheckin.values)
+      await recreatePreContractFixtureSchema();
+      await prisma.$executeRawUnsafe(`
+        INSERT INTO "${testSchema}"."DailyCheckin" ("id", "userId", "date", "values", "runKm")
+        VALUES ('dc-1', 'u-1', '2026-05-10'::date, '{}'::jsonb, 6.25)
+      `);
+
+      await expect(executeContractDdlInSchema()).rejects.toThrow(
+        /Contract migration aborted: unmigrated DailyCheckin\.runKm/,
+      );
+
+      // Verify transaction aborted before dropping any column
+      const colsAfterAbort = await prisma.$queryRawUnsafe<
+        Array<{ column_name: string }>
+      >(
+        `SELECT column_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = 'DailyCheckin'`,
+        testSchema,
+      );
+      expect(colsAfterAbort.map((c) => c.column_name)).toEqual(
+        expect.arrayContaining([
+          'bibleRecapDay',
+          'runKm',
+          'runSeconds',
+          'studySession',
+          'phoneOut',
+        ]),
+      );
+
+      // Case B: unmigrated DailyCheckin.bibleRecapDay, runSeconds, studySession, and phoneOut
+      await recreatePreContractFixtureSchema();
+      await prisma.$executeRawUnsafe(`
+        INSERT INTO "${testSchema}"."DailyCheckin" ("id", "userId", "date", "values", "bibleRecapDay")
+        VALUES ('dc-bible', 'u-1', '2026-05-11'::date, '{}'::jsonb, 42)
+      `);
+      await expect(executeContractDdlInSchema()).rejects.toThrow(
+        /Contract migration aborted: unmigrated DailyCheckin\.bibleRecapDay/,
+      );
+
+      await recreatePreContractFixtureSchema();
+      await prisma.$executeRawUnsafe(`
+        INSERT INTO "${testSchema}"."DailyCheckin" ("id", "userId", "date", "values", "runSeconds")
+        VALUES ('dc-sec', 'u-1', '2026-05-11'::date, '{}'::jsonb, 1500)
+      `);
+      await expect(executeContractDdlInSchema()).rejects.toThrow(
+        /Contract migration aborted: unmigrated DailyCheckin\.runSeconds/,
+      );
+
+      await recreatePreContractFixtureSchema();
+      await prisma.$executeRawUnsafe(`
+        INSERT INTO "${testSchema}"."DailyCheckin" ("id", "userId", "date", "values", "studySession")
+        VALUES ('dc-study', 'u-1', '2026-05-11'::date, '{}'::jsonb, 'Joins 1')
+      `);
+      await expect(executeContractDdlInSchema()).rejects.toThrow(
+        /Contract migration aborted: unmigrated DailyCheckin\.studySession/,
+      );
+
+      await recreatePreContractFixtureSchema();
+      await prisma.$executeRawUnsafe(`
+        INSERT INTO "${testSchema}"."DailyCheckin" ("id", "userId", "date", "values", "phoneOut")
+        VALUES ('dc-2', 'u-1', '2026-05-11'::date, '{}'::jsonb, true)
+      `);
+      await expect(executeContractDdlInSchema()).rejects.toThrow(
+        /Contract migration aborted: unmigrated DailyCheckin\.phoneOut/,
+      );
+
+      // Case C: unmigrated UserSettings.flexTargetPerHalf
+      await recreatePreContractFixtureSchema();
+      await prisma.$executeRawUnsafe(`
+        INSERT INTO "${testSchema}"."UserSettings" ("id", "userId", "budgetPeriod", "periodAnchors", "budgetTarget", "flexTargetPerHalf", "paydays")
+        VALUES ('us-1', 'u-1', 'semi_monthly', '[15, "last"]'::jsonb, NULL, 4200, '[15, "last"]'::jsonb)
+      `);
+      await expect(executeContractDdlInSchema()).rejects.toThrow(
+        /Contract migration aborted: unmigrated UserSettings\.flexTargetPerHalf/,
+      );
+
+      // Case D: unmigrated custom UserSettings.paydays left on default periodAnchors
+      await recreatePreContractFixtureSchema();
+      await prisma.$executeRawUnsafe(`
+        INSERT INTO "${testSchema}"."UserSettings" ("id", "userId", "budgetPeriod", "periodAnchors", "paydays")
+        VALUES ('us-2', 'u-1', 'monthly', '[1]'::jsonb, '[10, "last"]'::jsonb)
+      `);
+      await expect(executeContractDdlInSchema()).rejects.toThrow(
+        /Contract migration aborted: unmigrated UserSettings\.paydays/,
+      );
+    });
+
+    it('passes on a migrated fixture, drops all legacy columns, and archives any legacy study_session CheckinField', async () => {
+      await recreatePreContractFixtureSchema();
+
+      await prisma.$executeRawUnsafe(`
+        INSERT INTO "${testSchema}"."DailyCheckin" (
+          "id", "userId", "date", "values", "noSpend",
+          "bibleRecapDay", "runKm", "runSeconds", "studySession", "phoneOut"
+        ) VALUES (
+          'dc-migrated',
+          'u-1',
+          '2026-05-10'::date,
+          '{"bible_recap_day": 130, "run_km": 6.25, "run_seconds": 1875, "study_session": "Joins 2", "phone_out": true}'::jsonb,
+          true,
+          130,
+          6.25,
+          1875,
+          'Joins 2',
+          true
+        )
+      `);
+
+      // Migrated semi-monthly user + freshly provisioned /setup monthly user
+      await prisma.$executeRawUnsafe(`
+        INSERT INTO "${testSchema}"."UserSettings" (
+          "id", "userId", "budgetPeriod", "periodAnchors", "budgetTarget", "flexTargetPerHalf", "paydays"
+        ) VALUES
+          ('us-migrated', 'u-1', 'semi_monthly', '[10, "last"]'::jsonb, 4200, 4200, '[10, "last"]'::jsonb),
+          ('us-fresh', 'u-2', 'monthly', '[1]'::jsonb, NULL, NULL, '[15, "last"]'::jsonb)
+      `);
+
+      await prisma.$executeRawUnsafe(`
+        INSERT INTO "${testSchema}"."CheckinField" ("id", "userId", "key", "archivedAt")
+        VALUES
+          ('cf-study', 'u-1', 'study_session', NULL),
+          ('cf-mood', 'u-1', 'mood', NULL)
+      `);
+
+      await executeContractDdlInSchema();
+
+      const checkinCols = await prisma.$queryRawUnsafe<
+        Array<{ column_name: string }>
+      >(
+        `SELECT column_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = 'DailyCheckin'`,
+        testSchema,
+      );
+      const checkinColNames = checkinCols.map((c) => c.column_name);
+      expect(checkinColNames).toEqual(
+        expect.arrayContaining(['values', 'noSpend', 'floorDay', 'notes']),
+      );
+      expect(checkinColNames).not.toEqual(
+        expect.arrayContaining([
+          'bibleRecapDay',
+          'runKm',
+          'runSeconds',
+          'studySession',
+          'phoneOut',
+        ]),
+      );
+
+      const settingsCols = await prisma.$queryRawUnsafe<
+        Array<{ column_name: string }>
+      >(
+        `SELECT column_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = 'UserSettings'`,
+        testSchema,
+      );
+      const settingsColNames = settingsCols.map((c) => c.column_name);
+      expect(settingsColNames).toEqual(
+        expect.arrayContaining([
+          'budgetPeriod',
+          'periodAnchors',
+          'budgetTarget',
+        ]),
+      );
+      expect(settingsColNames).not.toEqual(
+        expect.arrayContaining(['paydays', 'flexTargetPerHalf']),
+      );
+
+      const fieldsAfter = await prisma.$queryRawUnsafe<
+        Array<{ key: string; archived: boolean }>
+      >(
+        `SELECT "key", ("archivedAt" IS NOT NULL) AS archived FROM "${testSchema}"."CheckinField" ORDER BY "key" ASC`,
+      );
+      expect(fieldsAfter).toEqual([
+        { key: 'mood', archived: false },
+        { key: 'study_session', archived: true },
       ]);
-      expect(fields.find((f) => f.key === 'run_km')).toMatchObject({
-        type: 'decimal',
-        unit: 'km',
-        group: 'run',
-      });
-      expect(fields.find((f) => f.key === 'run_seconds')).toMatchObject({
-        type: 'duration',
-        group: 'run',
-      });
-
-      // 4. DailyCheckin values + noSpend preserved & spendingLogged matches before/after
-      const migratedDay1 = await prisma.dailyCheckin.findUniqueOrThrow({
-        where: {
-          userId_date: { userId: user.id, date: parseDateKey(dayNoSpend) },
-        },
-      });
-      expect(migratedDay1.noSpend).toBe(true);
-      expect(migratedDay1.values).toEqual({
-        bible_recap_day: 130,
-        run_km: 6.25,
-        run_seconds: 1875,
-        study_session: 'Joins 2',
-      });
-
-      const afterSpendStatuses = await Promise.all(
-        [dayNoSpend, dayWithTx, dayUnlogged].map(async (d) => {
-          const r = await request(app.getHttpServer())
-            .get(`/checkins?date=${d}`)
-            .set('Authorization', `Bearer ${token}`)
-            .expect(200);
-          return (r.body as { data: { spendingLogged: boolean } }).data
-            .spendingLogged;
-        }),
-      );
-      expect(afterSpendStatuses).toEqual(beforeSpendStatuses);
-
-      // 5. UserSettings migrated to semi_monthly + [10, 'last'] + 4200 + onboardedAt
-      const settings = await prisma.userSettings.findUniqueOrThrow({
-        where: { userId: user.id },
-      });
-      expect(settings.currency).toBe('EUR');
-      expect(settings.budgetPeriod).toBe('semi_monthly');
-      expect(settings.periodAnchors).toEqual([10, 'last']);
-      expect(settings.budgetTarget?.toString()).toBe('4200');
-      expect(settings.onboardedAt).not.toBeNull();
-      // Legacy columns kept untouched until contract PR
-      expect(settings.paydays).toEqual([10, 'last']);
-      expect(settings.flexTargetPerHalf?.toString()).toBe('4200');
-
-      // 6. Deck linked to the single "Anki" habit
-      const migratedDeck = await prisma.deck.findUniqueOrThrow({
-        where: { id: deck.id },
-      });
-      expect(migratedDeck.completionHabitId).toBe(ankiHabit.id);
     });
   });
 
-  describe('3. SQL _budget_period_bounds, claude_flex, checkin(), claude_config(), and safe-delete guards', () => {
+  describe('3. SQL _budget_period_bounds, claude_flex, checkin(), claude_payday(), claude_config(), and safe-delete guards', () => {
     it('matches SQL _budget_period_bounds with TypeScript computeBudgetPeriodBounds across all period types and month ends (28/29/30/31)', async () => {
       const cases: Array<{
         date: string;
@@ -502,7 +619,7 @@ describe('Public Self-Hostable Expand Step (e2e & SQL)', () => {
       expect(toIsoDate(noneRows[0].curr_start)).toBeNull();
     });
 
-    it('supports checkin() legacy top-level keys, fields{}, validation, unknown keys, no_spend, countsTowardBudget, budgetPeriod=none, claude_config(), and refuses deleting slugs with data', async () => {
+    it('supports checkin() generic top-level keys, fields{}, validation, unknown keys, no_spend, derived claude_payday latest_session, countsTowardBudget, budgetPeriod=none, claude_config(), and refuses deleting slugs with data', async () => {
       const password = await bcrypt.hash('owner-pass', 4);
       const user = await prisma.user.create({
         data: {
@@ -554,8 +671,8 @@ describe('Public Self-Hostable Expand Step (e2e & SQL)', () => {
           checkinFields: {
             create: [
               {
-                key: 'bible_recap_day',
-                label: 'Bible Recap day',
+                key: 'reading_pages',
+                label: 'Reading pages',
                 type: 'integer',
                 min: 1,
                 max: 366,
@@ -626,20 +743,20 @@ describe('Public Self-Hostable Expand Step (e2e & SQL)', () => {
       ]);
       expect(cfg.areas.map((a) => a.slug)).toEqual(['work', 'health']);
       expect(cfg.checkin_fields.map((f) => f.key)).toEqual([
-        'bible_recap_day',
+        'reading_pages',
         'mood',
         'run_km',
         'run_seconds',
       ]);
 
-      // 2. checkin(): legacy top-level keys + fields{} + no_spend + unknown keys
+      // 2. checkin(): generic top-level keys + fields{} + no_spend + unknown keys
       const checkinRes = await callSqlJson<{
         checkin_saved: boolean;
         unmatched?: { fields?: string[] };
       }>(
         `SELECT gridlife.checkin($1::jsonb, '2026-06-10'::date) AS result`,
         JSON.stringify({
-          bible_recap_day: 113,
+          reading_pages: 113,
           run_km: 5.5,
           fields: {
             mood: 4,
@@ -656,18 +773,15 @@ describe('Public Self-Hostable Expand Step (e2e & SQL)', () => {
         expect.arrayContaining(['unknown_top', 'unknown_nested']),
       );
 
-      // Verify dual-write to legacy columns + values JSONB
+      // Verify values JSONB + noSpend stored cleanly
       const savedRow = await prisma.dailyCheckin.findUniqueOrThrow({
         where: {
           userId_date: { userId: user.id, date: parseDateKey('2026-06-10') },
         },
       });
-      expect(savedRow.bibleRecapDay).toBe(113);
-      expect(savedRow.runKm?.toString()).toBe('5.5');
-      expect(savedRow.runSeconds).toBe(1650);
       expect(savedRow.noSpend).toBe(true);
       expect(savedRow.values).toEqual({
-        bible_recap_day: 113,
+        reading_pages: 113,
         run_km: 5.5,
         run_seconds: 1650,
         mood: 4,
@@ -694,7 +808,7 @@ describe('Public Self-Hostable Expand Step (e2e & SQL)', () => {
       await expect(
         callSqlJson(
           `SELECT gridlife.checkin($1::jsonb, '2026-06-10'::date) AS result`,
-          JSON.stringify({ bible_recap_day: 400 }),
+          JSON.stringify({ reading_pages: 400 }),
         ),
       ).rejects.toThrow(/<= 366/);
 
@@ -712,14 +826,14 @@ describe('Public Self-Hostable Expand Step (e2e & SQL)', () => {
         ),
       ).rejects.toThrow(/expects a number/);
 
-      // claude_today returns new checkin shape {values, floor_day, no_spend, spending_logged}
+      // claude_today returns {values, floor_day, no_spend, spending_logged}
       const todayJune10 = await callSqlJson<{
         checkin: Record<string, unknown>;
         flex?: Record<string, unknown>;
       }>(`SELECT gridlife.claude_today('2026-06-10'::date) AS result`);
       expect(todayJune10.checkin).toEqual({
         values: {
-          bible_recap_day: 113,
+          reading_pages: 113,
           run_km: 5.5,
           run_seconds: 1650,
           mood: 4,
@@ -727,6 +841,24 @@ describe('Public Self-Hostable Expand Step (e2e & SQL)', () => {
         floor_day: true,
         no_spend: true,
         spending_logged: true,
+      });
+
+      // claude_payday derives study.latest_session from finished StudySessionAttempt
+      await callSqlJson(
+        `SELECT gridlife.add_sessions('Database Internals', 'Indexing', $1::jsonb) AS result`,
+        JSON.stringify([
+          { title: 'Build B-tree page layout', kind: 'build', minutes: 60 },
+        ]),
+      );
+      await callSqlJson(
+        `SELECT gridlife.complete_session('Build B-tree page layout', 'Done', '2026-06-10'::date) AS result`,
+      );
+      const paydayJune15 = await callSqlJson<{
+        study: { done: number; latest_session?: string };
+      }>(`SELECT gridlife.claude_payday('2026-06-15'::date) AS result`);
+      expect(paydayJune15.study).toMatchObject({
+        done: 1,
+        latest_session: 'Build B-tree page layout',
       });
 
       // 3. Category countsTowardBudget=false excluded from flex, and unknown category/area errors list valid slugs

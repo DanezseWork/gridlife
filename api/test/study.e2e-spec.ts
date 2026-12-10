@@ -31,7 +31,7 @@ describe('Study Feature & Claude Study SQL Interface (e2e)', () => {
     return rows[0].result as T;
   }
 
-  async function resetTestUser(timezone = 'Europe/Berlin') {
+  async function resetTestUser(timezone = 'UTC') {
     await prisma.reviewLog.deleteMany();
     await prisma.card.deleteMany();
     await prisma.deck.deleteMany();
@@ -250,7 +250,7 @@ describe('Study Feature & Claude Study SQL Interface (e2e)', () => {
         data: {
           card: { due: string };
           deckDoneForToday: boolean;
-          ankiHabitCompleted: string | null;
+          completionHabitCompleted: string | null;
         };
       }
     ).data;
@@ -259,7 +259,7 @@ describe('Study Feature & Claude Study SQL Interface (e2e)', () => {
       beforeReview + 86_400_000,
     );
     expect(finalData.deckDoneForToday).toBe(true);
-    expect(finalData.ankiHabitCompleted).toBe('Daily Flashcards');
+    expect(finalData.completionHabitCompleted).toBe('Daily Flashcards');
 
     // Verify the linked completion habit log was created for today
     const habitLog = await prisma.habitLog.findUnique({

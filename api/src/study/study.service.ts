@@ -3572,7 +3572,6 @@ export class StudyService {
       requeueCard: stillDueToday ? formatted : null,
       deckDoneForToday,
       completionHabitCompleted,
-      ankiHabitCompleted: completionHabitCompleted,
       progression,
     };
   }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { createElement, useState } from "react";
 import { ChevronDown, type LucideIcon } from "lucide-react";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
@@ -26,15 +26,18 @@ export function CollapsibleIconPicker({
   columns = 7,
   resetKey,
 }: CollapsibleIconPickerProps) {
-  const [expanded, setExpanded] = useState(false);
+  const [expandState, setExpandState] = useState<{
+    open: boolean;
+    key?: string | boolean;
+  }>({ open: false, key: resetKey });
+  const expanded = expandState.key === resetKey ? expandState.open : false;
 
-  useEffect(() => {
-    setExpanded(false);
-  }, [resetKey]);
-
-  const SelectedIcon = getIconComponent(selectedIcon);
   const gridCols =
     columns === 5 ? "grid-cols-5" : columns === 6 ? "grid-cols-6" : "grid-cols-7";
+
+  function setExpanded(next: boolean) {
+    setExpandState({ open: next, key: resetKey });
+  }
 
   function handleSelect(iconId: string) {
     onSelect(iconId);
@@ -47,7 +50,7 @@ export function CollapsibleIconPicker({
         <Label>{label}</Label>
         <button
           type="button"
-          onClick={() => setExpanded((open) => !open)}
+          onClick={() => setExpanded(!expanded)}
           className="flex items-center gap-1 rounded-md px-2 py-1 text-xs opacity-60 transition-opacity hover:opacity-100"
         >
           {expanded ? "Hide icons" : `Browse ${iconIds.length} icons`}
@@ -73,7 +76,10 @@ export function CollapsibleIconPicker({
               background: `color-mix(in srgb, ${accentColor} 16%, transparent)`,
             }}
           >
-            <SelectedIcon className="h-5 w-5" style={{ color: accentColor }} />
+            {createElement(getIconComponent(selectedIcon), {
+              className: "h-5 w-5",
+              style: { color: accentColor },
+            })}
           </div>
           <div className="min-w-0">
             <p className="text-sm font-medium capitalize">{selectedIcon.replace(/-/g, " ")}</p>
@@ -83,7 +89,6 @@ export function CollapsibleIconPicker({
       ) : (
         <div className={cn("grid gap-2", gridCols)}>
           {iconIds.map((iconId) => {
-            const Icon = getIconComponent(iconId);
             const selected = selectedIcon === iconId;
             return (
               <button
@@ -103,7 +108,9 @@ export function CollapsibleIconPicker({
                   ...(selected ? { boxShadow: `0 0 0 2px ${accentColor}` } : {}),
                 }}
               >
-                <Icon className="h-4 w-4" />
+                {createElement(getIconComponent(iconId), {
+                  className: "h-4 w-4",
+                })}
               </button>
             );
           })}

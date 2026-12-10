@@ -49,7 +49,9 @@ export function ReviewScreen({
   const [sessionReviewed, setSessionReviewed] = useState(0);
   const [progression, setProgression] = useState<StudyProgression | null>(null);
   const [initialXp, setInitialXp] = useState<number | null>(null);
-  const [ankiHabitDone, setAnkiHabitDone] = useState<string | null>(null);
+  const [completedHabitName, setCompletedHabitName] = useState<string | null>(
+    null,
+  );
   const [editingCard, setEditingCard] = useState<StudyCardItem | null>(null);
 
   useEffect(() => {
@@ -80,10 +82,8 @@ export function ReviewScreen({
         const res = await api.reviewStudyCard(currentCard.id, rating);
         setProgression(res.progression);
         setSessionReviewed((c) => c + 1);
-        const completedHabit =
-          res.completionHabitCompleted ?? res.ankiHabitCompleted;
-        if (completedHabit) {
-          setAnkiHabitDone(completedHabit);
+        if (res.completionHabitCompleted) {
+          setCompletedHabitName(res.completionHabitCompleted);
         }
         setFlipped(false);
         setQueue((prev) => {
@@ -235,12 +235,12 @@ export function ReviewScreen({
             </div>
           </div>
 
-          {ankiHabitDone && (
+          {completedHabitName && (
             <p
               className="mt-4 text-xs font-medium"
               style={{ color: "var(--color-income)" }}
             >
-              ✓ &ldquo;{ankiHabitDone}&rdquo; habit marked done for today
+              ✓ &ldquo;{completedHabitName}&rdquo; habit marked done for today
             </p>
           )}
 

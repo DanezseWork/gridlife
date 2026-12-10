@@ -1,8 +1,10 @@
 # Gridlife API
 
-NestJS REST API for [Gridlife](../README.md) — habits, tasks, wallets, and planned transactions.
+NestJS 11 + Prisma 6 REST API for [Gridlife](../README.md).
 
-## Quick start
+## Local Development
+
+Start PostgreSQL from the repository root (`docker compose up -d`), then:
 
 ```bash
 cp .env.example .env
@@ -12,48 +14,25 @@ npm run prisma:seed
 npm run start:dev
 ```
 
-- API: http://localhost:3000
-- Swagger: http://localhost:3000/api/docs
-
-Requires Postgres (see root `docker compose up -d`).
-
-## Environment
-
-| Variable | Description |
-|----------|-------------|
-| `DATABASE_URL` | PostgreSQL connection string (production: Supabase transaction pooler, `schema=gridlife`) |
-| `DIRECT_URL` | Direct connection used by `prisma migrate` (production: Supabase session pooler, `schema=gridlife`) |
-| `JWT_SECRET` | JWT signing secret (required) |
-| `JWT_EXPIRES_IN` | Token expiry (default `7d`) |
-| `PORT` | HTTP port (default `3000`) |
-| `CORS_ORIGIN` | Allowed frontend origins, comma-separated (default `http://localhost:3001`) |
+- **API base URL:** `http://localhost:3000`
+- **Health check:** `GET http://localhost:3000/health`
+- **Swagger UI** (outside production, or when `ENABLE_SWAGGER=true`): `http://localhost:3000/api/docs`
 
 ## Scripts
 
-| Script | Purpose |
-|--------|---------|
-| `npm run start:dev` | Dev server with watch |
-| `npm run start:prod` | Production server |
-| `npm run prisma:migrate` | Run Prisma migrations (local dev) |
-| `npm run prisma:migrate:deploy` | Apply migrations in production |
-| `npm run prisma:seed` | Seed demo user + sample data |
-| `npm run prisma:generate` | Regenerate Prisma client |
-| `npm run test` | Unit tests |
-| `npm run lint` | ESLint |
+| Command | Description |
+|---------|-------------|
+| `npm run start:dev` | Start NestJS in watch mode |
+| `npm run build` | Compile API and seed scripts to `dist/` |
+| `npm run start:prod` | Run compiled production server (`node dist/main`) |
+| `npm run lint` | Run ESLint checks (non-mutating) |
+| `npm run lint:fix` | Run ESLint with `--fix` |
+| `npm run format` | Format `src/` and `test/` with Prettier |
+| `npm test` | Run Jest unit tests |
+| `npm run test:e2e` | Run end-to-end REST & PostgreSQL function tests (`--runInBand`) |
+| `npm run prisma:migrate` | Create/apply local migrations (`prisma migrate dev`) |
+| `npm run prisma:migrate:deploy` | Apply committed migrations (`prisma migrate deploy`) |
+| `npm run prisma:seed` | Reset and seed the local `demo@example.com` demo user |
+| `npm run create-owner` | Interactive CLI to create the single owner account when 0 users exist |
 
-## Modules
-
-| Path | Purpose |
-|------|---------|
-| `/auth` | Login |
-| `/me` | Current user profile |
-| `/habits` | Habit CRUD, reorder, toggle logs, skip/restore day |
-| `/tasks` | Daily tasks, calendar, subtasks, add habit, untrack, transfer |
-| `/wallets` | Wallet CRUD + computed balances |
-| `/transactions` | Transaction list + create |
-| `/planned-transactions` | Scheduled/recurring plans, queue, projection |
-| `/settings` | Theme and currency preferences |
-
-All routes except `POST /auth/login` require `Authorization: Bearer <token>`.
-
-See the [root README](../README.md) for architecture, data model, and deployment.
+See [`docs/CONFIGURATION.md`](../docs/CONFIGURATION.md) for environment variables and [`docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md) for module details.

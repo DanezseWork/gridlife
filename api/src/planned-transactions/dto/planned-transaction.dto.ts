@@ -166,7 +166,10 @@ export class UpdatePlannedTransactionDto {
   @IsString()
   scheduledDate?: string;
 
-  @ApiPropertyOptional({ enum: ['weekly', 'monthly', 'yearly'], example: 'monthly' })
+  @ApiPropertyOptional({
+    enum: ['weekly', 'monthly', 'yearly'],
+    example: 'monthly',
+  })
   @IsOptional()
   @IsIn(['weekly', 'monthly', 'yearly'])
   frequency?: 'weekly' | 'monthly' | 'yearly';

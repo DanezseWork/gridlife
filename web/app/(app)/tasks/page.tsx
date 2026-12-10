@@ -142,12 +142,25 @@ export default function TasksPage() {
   );
 
   useEffect(() => {
-    void loadTasks(selectedDate);
+    let cancelled = false;
+    api
+      .getTasks(selectedDate)
+      .then((data) => {
+        if (!cancelled) setTasks(data);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingTasks(false);
+      });
     api
       .getCheckin(selectedDate)
-      .then((data) => setCheckinData(data))
+      .then((data) => {
+        if (!cancelled) setCheckinData(data);
+      })
       .catch(() => undefined);
-  }, [selectedDate, loadTasks]);
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedDate]);
 
   useEffect(() => {
     api
@@ -173,8 +186,19 @@ export default function TasksPage() {
   }, []);
 
   useEffect(() => {
-    void loadCalendar(viewMonth);
-  }, [viewMonth, loadCalendar]);
+    let cancelled = false;
+    api
+      .getTaskCalendar(monthKey(viewMonth))
+      .then((data) => {
+        if (!cancelled) setCalendarDays(data);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingCalendar(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [viewMonth]);
 
   async function refreshAll() {
     await Promise.all([
@@ -289,16 +313,34 @@ export default function TasksPage() {
     await refreshAll();
   }
 
+  function handleViewMonthChange(nextMonth: Date) {
+    setViewMonth(nextMonth);
+    const cachedCal = peekCached<TaskCalendarDay[]>(
+      apiPaths.taskCalendar(monthKey(nextMonth)),
+    );
+    if (cachedCal) {
+      setCalendarDays(cachedCal);
+      setLoadingCalendar(false);
+    } else {
+      setLoadingCalendar(true);
+    }
+  }
+
   function handleSelectDate(dateKey: string) {
     setSelectedDate(dateKey);
     const cachedTasks = peekCached<Task[]>(apiPaths.tasks(dateKey));
-    if (cachedTasks) setTasks(cachedTasks);
+    if (cachedTasks) {
+      setTasks(cachedTasks);
+      setLoadingTasks(false);
+    } else {
+      setLoadingTasks(true);
+    }
     const cachedCheckin = peekCached<DailyCheckinResponse>(
       apiPaths.checkin(dateKey),
     );
     setCheckinData(cachedCheckin ?? null);
     const date = parseDateKey(dateKey);
-    setViewMonth(new Date(date.getFullYear(), date.getMonth(), 1));
+    handleViewMonthChange(new Date(date.getFullYear(), date.getMonth(), 1));
   }
 
   const isReadOnlyDate = isReadOnlyTaskDateKey(selectedDate);
@@ -410,7 +452,7 @@ export default function TasksPage() {
         ) : (
           <TaskCalendar
             viewMonth={viewMonth}
-            onViewMonthChange={setViewMonth}
+            onViewMonthChange={handleViewMonthChange}
             selectedDate={selectedDate}
             onSelectDate={handleSelectDate}
             days={calendarDays}

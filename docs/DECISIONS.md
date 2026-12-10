@@ -1,93 +1,100 @@
-# Decisions
+# Architectural Decisions
 
-The owner's decisions for Gridlife, newest first. Each one says what was decided and why, so later work does not undo it by accident. If you need to change one, ask the owner first and add a new entry rather than editing the old one.
+Chronological log of architectural decisions for Gridlife, newest first. Each entry records **what** was decided and **why** so contributors and AI agents do not reverse deliberate trade-offs by accident. When a new decision supersedes an older one, add a new entry and note the superseding link rather than erasing history.
 
-Constraint behind most of these: **free tools only** (free Apple ID, Vercel Hobby, Supabase free plan). Gridlife is a single-user personal app.
+Core constraint across the project: **runs completely on free tiers** (Supabase Free, Vercel Hobby, free Apple ID for local sideloading) with **one owner per deployment**.
 
 ---
 
+### D17. Public, self-hostable, one owner per deployment — contract release & MIT license (Dec 10, 2026)
+
+Completes the expand → migrate → contract rollout begun in [D16](#d16-public-self-hostable-single-owner-architecture-via-expand--migrate--contract-dec-10-2026) and opens the repository for public self-hosting and contribution:
+- **Why one owner per deployment**: keeping every deployment strictly single-owner avoids multi-tenant account management, password-reset email infrastructure, abuse/moderation overhead, and complex Row Level Security policies while keeping a personal dashboard well inside free-tier quotas. Anyone who wants Gridlife deploys their own isolated stack in ~15 minutes ([`SELF_HOSTING.md`](SELF_HOSTING.md)).
+- **Why one-time `SETUP_TOKEN`**: a fresh deployment starts with `0` rows in `gridlife."User"`. Requiring a constant-time `SETUP_TOKEN` match on `POST /setup` (or local `npm run create-owner`) prevents an unauthenticated passerby from claiming a newly deployed URL during the window between `vercel deploy` and first login. Once `1` user exists, `/setup` permanently returns `409` and `SETUP_TOKEN` can be removed.
+- **Why dedicated Postgres schema `gridlife`**: putting all tables, `_prisma_migrations`, and PL/pgSQL functions inside `gridlife` (with `USAGE` and `EXECUTE` revoked from `PUBLIC`, `anon`, and `authenticated`) isolates the data from Supabase's PostgREST Data API by default and lets free-tier users optionally share one Supabase project across two personal apps without colliding in `public`.
+- **Contract migration with pre-drop assertions**: `20261210120000_public_release_contract` asserts (`RAISE EXCEPTION`, aborting the transaction) that every non-null legacy `DailyCheckin` and `UserSettings` value already exists in `DailyCheckin.values`, `periodAnchors`, or `budgetTarget` before dropping the legacy columns and removing dual-write paths, `"no spend"` notes parsing, and hardcoded `api/vercel.json` regions (superseding the `vercel.json` pin in [D8](#d8-co-locate-the-api-function-region-with-the-database-dec-9-2026)).
+- **Why MIT**: permissive, contributor-friendly licensing (`Copyright (c) 2026 Gridlife contributors`) makes self-hosting, forking, and reusing components friction-free.
+
 ### D16. Public self-hostable single-owner architecture via expand → migrate → contract (Dec 10, 2026)
 
-Gridlife is open-sourced so anyone can clone and self-host their own instance while preserving [D2](#d2-single-user-no-sign-up-original-design) (one owner per deployment, no multi-tenancy, no public sign-up):
-- **Per-user data replaces all hardcoded personal assumptions**: fixed `TRANSACTION_CATEGORIES` and `TASK_AREAS` lists become per-user `Category` (`countsTowardBudget`, `kind`, `archivedAt`) and `Area` tables; fixed `DailyCheckin` metric columns become per-user `CheckinField` definitions (`integer | decimal | duration | boolean | text | rating`, pace `group`) stored in `DailyCheckin.values` JSONB plus an explicit `noSpend` boolean; half-month budget assumptions become `UserSettings.budgetPeriod` (`monthly | semi_monthly | biweekly | weekly | none`), `periodAnchors`, `budgetTarget`, and `floorDayLabel` (`"Rest day"` default); default currency becomes `"USD"`; and literal `"Anki"` habit matching becomes `Deck.completionHabitId`.
-- **Expand-first rollout for live DB + daily SQL assistant**: migration `20261210002810_public_self_host_expand` adds the new tables/columns, backfills existing users generically from their live data (`_backfill_expand_data()`), keeps every `gridlife.*` SQL function name and payload shape working (adding `gridlife.claude_config()` and `period` on `claude_flex`), and dual-writes the legacy `DailyCheckin` and `UserSettings` columns without dropping any column in this PR. A later contract PR drops the legacy columns once daily assistant prompts have transitioned.
-- **Guarded first-run claim & skippable onboarding**: `GET /setup/status` + `POST /setup` allow creating the single owner only when `User.count === 0` and `SETUP_TOKEN` is configured and matches in constant time (`timingSafeEqual`); `npm run create-owner` provides a CLI alternative. After first login (`settings.onboardedAt === null`), `/onboarding` walks through a mobile-first skippable setup wizard, and Settings provides full editors (add, rename, reorder, archive; never hard-deleting slugs with data).
-- **Auth & production hardening**: removes `'fallback-secret'` (production boots fail without `JWT_SECRET` and log a warning when `< 32` chars so existing deployments keep working), rate-limits `POST /auth/login` and `POST /setup` (`5/min` per IP via in-memory `@nestjs/throttler`), hides demo credentials unless `NEXT_PUBLIC_DEMO_MODE=true`, and serves Swagger only outside production or when `ENABLE_SWAGGER=true`.
+Generalizes all domain configuration into per-user data while preserving [D2](#d2-single-user-no-sign-up-original-design) (one owner per deployment):
+- **Per-user data replaces hardcoded assumptions**: fixed transaction category and task area enums become per-user `Category` (`countsTowardBudget`, `kind`, `archivedAt`) and `Area` tables; fixed `DailyCheckin` metric columns become per-user `CheckinField` definitions (`integer | decimal | duration | boolean | text | rating`, pace `group`) stored in `DailyCheckin.values` JSONB plus an explicit `noSpend` boolean; half-month budget assumptions become `UserSettings.budgetPeriod` (`monthly | semi_monthly | biweekly | weekly | none`), `periodAnchors`, `budgetTarget`, and `floorDayLabel` (`"Rest day"` default); default currency is `"USD"`; and flashcard habit auto-completion uses `Deck.completionHabitId`.
+- **Expand-first rollout**: migration `20261210002810_public_self_host_expand` added the new tables/columns, backfilled existing data in SQL, added `gridlife.claude_config()`, and dual-wrote legacy columns until the contract migration in [D17](#d17-public-self-hostable-one-owner-per-deployment--contract-release--mit-license-dec-10-2026) dropped them.
+- **Guarded first-run claim, onboarding & hardening**: adds `GET /setup/status` + `POST /setup` (`SETUP_TOKEN`), `npm run create-owner`, the skippable `/onboarding` wizard, Settings editors, mandatory production `JWT_SECRET`, `@nestjs/throttler` rate limiting (`5/min` per IP on `/auth/login` and `/setup`), `NEXT_PUBLIC_DEMO_MODE`, and `ENABLE_SWAGGER`.
 
 ### D15. Structured evidence-based study sessions, attempts, materials library, and plan packs (Dec 9, 2026)
 
-Rebuilds `StudySession` around evidence-based practice ([STUDY_SESSIONS.md](STUDY_SESSIONS.md)):
-- **Versioned `content` JSON (`v: 1`) + dual validation**: `StudySession` adds `minutes` (`60` default) and `content` (`objectives`, `doneWhen`, `skills`, `outOfScope`, `warmup` with interleaved `fromDeck`, `primer`, `steps`, `deliverable`, `rubric`, `reflection`, `reference`, `cardSeeds`, `draft`), validated identically in NestJS (`session-content.validator.ts`) and Postgres (`gridlife._validate_session_content`). Legacy `details` and `notes` keep working.
-- **Materials & resumable attempts**: `StudyMaterial` (unique `(userId, url)` when `url IS NOT NULL`) and `StudySessionMaterial` store shared free study resources without server-side link fetches. `StudySessionAttempt` (partial unique index allowing at most one `in_progress` attempt per session) persists step timers, hint usage, `aiUsed`, deliverables, `0–2` rubric scores, confidence before/after, and reflections across devices; quick-completing creates a minimal finished attempt so history stays unified.
-- **Mastery gating & honest progression**: XP stays derived (`20`/finished attempt + `5` when a deliverable was submitted; self-ratings never change XP). Phase boss `"Mark passed"` stays manual, gated on a finished `checkpoint` attempt with ≥ 80% `Solo` and zero `Not yet` criteria (`CHECKPOINT_SOLO_THRESHOLD = 0.8`), offering user-triggered `"Create fix session"` (`rebuild`) when below threshold.
-- **Zero-API authoring & Claude SQL**: adds `"Copy AI prompt"` + validated JSON import (replace/merge), portable Plan Packs (`examples/study-packs/sql-fundamentals.json`), read-only `"Study: <session title>"` on `DailyCheckin`, and `get_session`, `set_session_content`, `add_materials`, `session_report`, plus extended `add_sessions`, `claude_study`, and `complete_session`.
+Rebuilds `StudySession` around evidence-based practice ([`STUDY_SESSIONS.md`](STUDY_SESSIONS.md)):
+- **Versioned `content` JSON (`v: 1`) + dual validation**: `StudySession` adds `minutes` (`60` default) and `content` (`objectives`, `doneWhen`, `skills`, `outOfScope`, `warmup` with interleaved `fromDeck`, `primer`, `steps`, `deliverable`, `rubric`, `reflection`, `reference`, `cardSeeds`, `draft`), validated identically in NestJS (`session-content.validator.ts`) and Postgres (`gridlife._validate_session_content`).
+- **Materials & resumable attempts**: `StudyMaterial` (unique `(userId, url)` when `url IS NOT NULL`) and `StudySessionMaterial` store shared free study resources without server-side link fetches. `StudySessionAttempt` (partial unique index allowing at most one `in_progress` attempt per session) persists step timers, hint usage, `aiUsed`, deliverables, `0–2` rubric scores, confidence before/after, and reflections across devices.
+- **Mastery gating & honest progression**: XP stays derived (`20`/finished attempt + `5` when a deliverable was submitted; self-ratings never change XP). Phase boss `"Mark passed"` stays manual, gated on a finished `checkpoint` attempt with `>= 80%` `Solo` and zero `Not yet` criteria (`CHECKPOINT_SOLO_THRESHOLD = 0.8`), offering `"Create fix session"` (`rebuild`) when below threshold.
+- **Zero-API authoring & SQL functions**: adds `"Copy AI prompt"` + validated JSON import, portable Plan Packs (`examples/study-packs/sql-fundamentals.json`), read-only `"Study: <session title>"` on `DailyCheckin` derived from finished attempts, and `get_session`, `set_session_content`, `add_materials`, `session_report`.
 
-### D14. Study tab with derived progression and server-side FSRS flashcards replaces Anki (Dec 9, 2026)
+### D14. Study tab with derived progression and server-side FSRS flashcards (Dec 9, 2026)
 
-Gridlife adds a fifth tab, **Study** (`/study`), combining ordered study plans (`StudyPlan` → `StudyPhase` → `StudySession` ladder with `build | rebuild | explain | checkpoint` sessions and manual boss checkpoints) with Anki-compatible flashcards (`Deck` → `Card` → `ReviewLog`):
+Adds the **Study** tab (`/study`), combining ordered study plans (`StudyPlan` → `StudyPhase` → `StudySession` ladder with `build | rebuild | explain | checkpoint` sessions and manual boss checkpoints) with flashcards (`Deck` → `Card` → `ReviewLog`):
 - **Server-side FSRS (`ts-fsrs`)**: spaced-repetition scheduling runs exclusively on the API so every client (web, future Capacitor iOS app, SQL reads) stays consistent. Day boundaries for due queues, daily `newPerDay` caps (reviews shown before new cards), XP caps, and streaks follow `UserSettings.timezone`.
-- **Zero stored progression counters**: XP (`1`/review capped at `100`/day, `20`/session, `100`/passed checkpoint), level (`100 + 25 * (L - 1)` XP per level), and study streak (preserving across `DailyCheckin.floorDay = true` days) are derived on read from `ReviewLog`, `StudySession`, `StudyPhase`, and `DailyCheckin` so counters can never drift.
-- **Habit hooks**: completing a session marks `StudyPlan.linkedHabitId` done for that day; finishing a deck's due + new cards for the day marks the `"Anki"` habit (case-insensitive) done if present.
-- **Static-export ready**: all Study subviews (home, vertical phase map, review screen, card manager with Anki `.txt`/`.csv` import-export) run client-side under `/study` with no dynamic `[id]` server routes so Capacitor static export (`output: "export"`) remains unblocked.
-- **Claude SQL interface**: adds `claude_study`, `add_cards`, `add_sessions`, `complete_session`, and a compact `study` block inside `claude_today`.
+- **Zero stored progression counters**: XP (`1`/review capped at `100`/day, `20`/session, `100`/passed checkpoint), level (`100 + 25 * (L - 1)` XP per level), and study streak (preserved across `DailyCheckin.floorDay = true` days) are derived on read so counters can never drift.
+- **Habit hooks**: completing a session marks `StudyPlan.linkedHabitId` done for that day; clearing a deck's daily queue marks its linked habit (`Deck.completionHabitId` as of [D16](#d16-public-self-hostable-single-owner-architecture-via-expand--migrate--contract-dec-10-2026)) done.
+- **Static-export ready**: all Study subviews run client-side under `/study` with no dynamic `[id]` server routes so Capacitor static export (`output: "export"`) remains unblocked.
 
-### D13. Gridlife replaces Notion as single source of truth; Claude uses a compact Postgres SQL interface (Dec 9, 2026)
+### D13. Gridlife as primary system of record + compact Postgres SQL assistant interface (Dec 9, 2026)
 
-Supersedes [D11](#d11-notion-stays-the-source-of-truth-gridlife-data-was-a-one-time-import-dec-9-2026). Gridlife now replaces the owner's Notion Money Log, Tasks, and Daily Check-in:
-- **Money & flex budgeting**: `Transaction` adds `category` (fixed 12-item list), `excludeFromFlex`, and `0`-amount expenses (covered items logged with a note). Half-month flex spending counts `type = 'expense'` rows with `excludeFromFlex = false` and no `PlannedOccurrence`. Budget parameters (`timezone`, `flexTargetPerHalf`, `paydays`, `savingsFloor`, `studySessionsPerWeek`, `defaultSpendWallet`) live as data on `UserSettings`, never hardcoded.
-- **Open-loop & overdue tasks**: `Task` adds `status` (`todo | doing | done | dropped`, synced with `completedAt`), `kind` (`task | decision | waiting`), and `area`. Standalone `todo`/`doing` tasks before today stay actionable in an Overdue section (Done, Move to today, or Drop with a one-line reason saved to `details`); dropped tasks stay in Postgres but are hidden from lists.
-- **Daily check-in**: `DailyCheckin` (`unique (userId, date)`) stores only non-habit metrics (Bible Recap day, run km/seconds, study session label, floor day, phone out, notes). Yes/no daily habits stay in `HabitLog`; "spending logged" is derived from transactions or `"no spend"` in notes.
-- **Claude SQL interface**: because the owner's Claude assistant connects directly to Supabase via raw SQL and must minimize token usage, nine PL/pgSQL functions in `gridlife` ([CLAUDE_INTERFACE.md](CLAUDE_INTERFACE.md)) handle each daily/payday read or write in one SQL call returning null-stripped `jsonb` with 8-character ID prefixes and an inline updated `flex` block. Schema `gridlife` remains unexposed to the Supabase Data API, with `USAGE` and `EXECUTE` revoked from `PUBLIC`, `anon`, and `authenticated`.
+Supersedes [D11](#d11-superseded-by-d13-initial-external-notes-import-without-two-way-sync-dec-9-2026). Gridlife becomes the primary source of truth for budgets, open-loop tasks, and daily check-ins:
+- **Discretionary spending budgets**: `Transaction` adds `category`, `excludeFromFlex`, and `0`-amount covered expenses. Discretionary budget windows exclude auto-posted `PlannedOccurrence` bills (generalized to configurable `budgetPeriod` and `Category.countsTowardBudget` in [D16](#d16-public-self-hostable-single-owner-architecture-via-expand--migrate--contract-dec-10-2026)).
+- **Open-loop & overdue tasks**: `Task` adds `status` (`todo | doing | done | dropped`, synced with `completedAt`), `kind` (`task | decision | waiting`), and `area`. Standalone `todo`/`doing` tasks before today surface in an actionable Overdue section (Done, Move to today, or Drop with a reason).
+- **Daily check-in**: `DailyCheckin` (`unique (userId, date)`) records daily metrics, rest/floor days, and notes alongside yes/no `HabitLog` streaks (generalized to user-defined `CheckinField`s + `noSpend` in [D16](#d16-public-self-hostable-single-owner-architecture-via-expand--migrate--contract-dec-10-2026)).
+- **Assistant SQL interface**: compact single-call PL/pgSQL functions in `gridlife` ([`ASSISTANT_SQL.md`](ASSISTANT_SQL.md)) return null-stripped `jsonb` with 8-character ID prefixes and inline budget status while keeping `gridlife` unexposed to PostgREST.
 
 ### D12. Dark and light mode only; clean minimal UI across all tabs (Dec 9, 2026)
 
-Global accent color presets/custom hex theming and cyberpunk card effects (holo-grid hover, HUD corner brackets, neon glows, glitch logo, scanlines, split-colored headers) made the app too visually noisy and broke contrast in light mode. The app now offers only **Dark** and **Light** mode (`UserSettings.baseColor` `#000000` / `#ffffff` for backwards-compatible persistence, no DB migration needed). Individual habit and wallet colors are kept for contribution grids and icon badges, automatically darkened when needed in light mode so text and icons stay legible on white cards.
+Custom neon accent presets and decorative card effects hurt readability and contrast in light mode. Gridlife offers **Dark** and **Light** mode (`UserSettings.baseColor` `#000000` / `#ffffff`) with clean minimal cards, while keeping individual habit and wallet colors (automatically adjusted for contrast on light surfaces) for contribution grids and icon badges.
 
-### D11. Notion stays the source of truth; Gridlife data was a one-time import (Dec 9, 2026)
+### D11. [Superseded by D13] Initial external notes import without two-way sync (Dec 9, 2026)
 
-The owner's real data (wallets with opening balances, recurring bills as planned transactions, habits from the calendar routine, open tasks) was loaded once from their Notion workspace and Google Calendar. **There is no sync.** Notion remains the source of truth until the owner says Gridlife replaces it. Do not build a Notion integration or re-import unless asked.
+*Superseded by [D13](#d13-gridlife-as-primary-system-of-record--compact-postgres-sql-assistant-interface-dec-9-2026).* During initial prototyping, wallets, recurring bills, habits, and tasks were imported once from external notes/calendars without building an ongoing two-way sync integration. Gridlife is now a standalone primary system of record and intentionally does not maintain external note-tool sync connectors.
 
 ### D10. Tabs render from a client cache, then refresh (Dec 9, 2026)
 
-Tab switches felt slow. Fix: an in-memory GET response cache in `web/lib/api.ts`, pages seeded from it (stale-while-revalidate), and a prefetch of every tab shortly after launch. No new dependency (no React Query/SWR) to keep the change small. See [ARCHITECTURE.md](ARCHITECTURE.md#web-nextjs).
+To eliminate tab-switch spinners without adding a heavy data-fetching library, `web/lib/api.ts` keeps an in-memory `Map` of recent `GET` responses, pages initialize from `peekCached` (stale-while-revalidate), and `DataPrefetch` warms core routes shortly after launch. See [`ARCHITECTURE.md`](ARCHITECTURE.md#client-caching--prefetch).
 
 ### D9. Habit-task sync writes only the difference (Dec 9, 2026)
 
-`GET /tasks` used to run ~14 sequential queries. It now reads in parallel and writes only what changed (usually nothing). Keep new logic in that function set-based; avoid per-habit round trips.
+`GET /tasks` previously issued ~14 sequential queries per load. It now reads habits, logs, skips, and existing habit-linked tasks in parallel and writes only the diff (zero writes on repeat loads). Keep all read-time sync paths set-based.
 
-### D8. API runs in Tokyo (`hnd1`), next to the database (Dec 9, 2026)
+### D8. Co-locate the API Function Region with the database (Dec 9, 2026)
 
-Vercel's default region is `iad1` (Washington D.C.), while the database is in Supabase `ap-northeast-1` (Tokyo). Each request makes several queries, so the cross-Pacific round trips dominated latency. `api/vercel.json` pins `regions: ["hnd1"]`. Hobby allows one region per function. If the database ever moves, move this too.
+*Updated by [D17](#d17-public-self-hostable-one-owner-per-deployment--contract-release--mit-license-dec-10-2026).* Vercel's default Function Region (`iad1`, Washington, D.C.) adds hundreds of milliseconds of cross-region round trips if your Supabase Postgres instance lives in Europe or Asia-Pacific, which compounds across multi-query requests. Vercel Hobby allows one region per project: each deployer sets **Function Region** in the Vercel dashboard to match their Supabase database region (`api/vercel.json` no longer hardcodes a region so forks deploy cleanly anywhere).
 
-### D7. iOS: Capacitor wrapping the existing Next.js app (Dec 9, 2026)
+### D7. iOS: Capacitor wrapping a static export of `web` (Dec 9, 2026)
 
 Options weighed:
-- **PWA (Add to Home Screen)**: free and permanent, but the owner wants a real installed app.
-- **React Native / Expo rewrite**: duplicates the whole UI.
-- **Capacitor around a static export of `web`**: reuses all of the UI, adds native local notifications. **Chosen.**
+- **PWA (Add to Home Screen)**: free and zero-build, but lacks native local-notification scheduling reliability.
+- **React Native / Expo rewrite**: duplicates the entire UI.
+- **Capacitor around a static export of `web`**: reuses 100% of the UI and supports device-scheduled `@capacitor/local-notifications`. **Chosen.**
 
-Trade-off accepted: with a free Apple ID, a sideloaded app expires after **7 days** and must be re-signed (Xcode on the owner's Mac, or SideStore). The owner has a Mac. Do not plan for App Store distribution, push notifications (APNs needs the paid program) or TestFlight. Use local notifications only. See [ROADMAP.md](ROADMAP.md#1-ios-app-capacitor).
+Trade-off: sideloading via Xcode with a free Apple ID requires re-signing every **7 days** (or auto-refreshing via SideStore), and push notifications (APNs) are skipped in favor of device-scheduled local notifications so no paid Apple Developer Program is required.
 
-### D6. Two Vercel projects from one repo (Dec 9, 2026)
+### D6. Two Vercel projects from one monorepo (Dec 9, 2026)
 
-`gridlife` (root `web`) and `gridlife-api` (root `api`). NestJS deploys with zero config as one function. Both auto-deploy `main` and build previews for PRs. Railway config was removed.
+Deploy `web/` and `api/` as two separate Vercel Hobby projects pointing at the same repository (`Root Directory: web` and `Root Directory: api`). NestJS runs as a single serverless function with zero paid infrastructure.
 
-### D5. Keep NestJS + Prisma; use Supabase only as Postgres (Dec 9, 2026)
+### D5. Keep NestJS + Prisma; use Supabase strictly as managed PostgreSQL (Dec 9, 2026)
 
-The app already has a working REST API with auth. Rewriting to supabase-js with Row Level Security would have been a rewrite with no gain for one user. Supabase Auth, Storage, Realtime and RLS are **not** used. Prisma connects through the Supavisor pooler (6543, `pgbouncer=true&connection_limit=1`), and migrations use the session pooler (5432) via `directUrl`.
+Gridlife uses standard PostgreSQL via Prisma (`:6543` Supavisor Transaction pooler with `pgbouncer=true&connection_limit=1` at runtime; `:5432` Session pooler via `DIRECT_URL` for `prisma migrate`). Supabase Auth, Storage, Realtime, and PostgREST are not used, keeping the app portable to any PostgreSQL 16 host.
 
-### D4. Gridlife lives in schema `gridlife` inside an existing Supabase project (Dec 9, 2026)
+### D4. Dedicated `gridlife` PostgreSQL schema (Dec 9, 2026)
 
-The owner's Supabase free organization was already at its 2-project limit. Rather than pausing another app or paying, Gridlife got its own Postgres schema in an existing project. Both Prisma URLs carry `schema=gridlife`. **Never touch other schemas in that database**: they belong to another app.
+All Gridlife tables and `_prisma_migrations` live in schema `gridlife` (`schema=gridlife` on both connection URLs) rather than `public`. This isolates Gridlife from PostgREST defaults and lets self-hosters optionally run Gridlife inside an existing free-tier Postgres database without touching other schemas.
 
-### D3. Migrations are applied by hand, not on deploy (Dec 9, 2026)
+### D3. Manual migrations before deploy (Dec 9, 2026)
 
-Running `prisma migrate deploy` from a serverless build is fragile and would run on every preview. Apply migrations manually against Supabase (see [ARCHITECTURE.md](ARCHITECTURE.md#database)), then merge.
+Running `prisma migrate deploy` automatically inside serverless build steps is fragile and would execute against production on preview builds. Migrations are applied deliberately via `npx prisma migrate deploy` before deploying code.
 
-### D2. Single user, no sign-up (original design)
+### D2. Single user, no public sign-up (original design)
 
-No registration endpoint. Users are inserted directly in the database with a bcrypt hash. Multi-tenant features, sharing and public sign-up are out of scope.
+One owner per deployment. Multi-tenant accounts, sharing, and open public registration are permanently out of scope.
 
 ### D1. Mobile-first UI (original design)
 
-Bottom tab bar on phones, sidebar on desktop, safe-area aware. The owner mainly uses it on an iPhone. Design every new screen for a phone first.
+Fixed bottom navigation on phones, sticky sidebar on desktop, and safe-area inset support for notched mobile screens. Every new screen is designed for a phone viewport first.

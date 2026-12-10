@@ -54,10 +54,6 @@ function utcMonth(dateKey: string): number {
   return dateKeyToUtcDate(dateKey).getUTCMonth() + 1;
 }
 
-function utcDay(dateKey: string): number {
-  return dateKeyToUtcDate(dateKey).getUTCDate();
-}
-
 function clampDay(year: number, month: number, day: number): string {
   const maxDay = daysInMonth(year, month);
   const safeDay = Math.min(day, maxDay);
@@ -242,10 +238,7 @@ function monthEndAfterOffset(fromDate: string, monthOffset: number): string {
   return clampDay(year, month, daysInMonth(year, month));
 }
 
-export function projectionHorizon(
-  unit: ProjectionUnit,
-  count = 1,
-): string {
+export function projectionHorizon(unit: ProjectionUnit, count = 1): string {
   const safeCount = clampProjectionCount(unit, count);
   const today = todayDateKeyUtc();
 
@@ -263,10 +256,7 @@ export function projectionHorizon(
   return monthEndAfterOffset(today, safeCount * 12);
 }
 
-export function projectionPoints(
-  unit: ProjectionUnit,
-  count = 1,
-): string[] {
+export function projectionPoints(unit: ProjectionUnit, count = 1): string[] {
   const safeCount = clampProjectionCount(unit, count);
   const today = todayDateKeyUtc();
   const horizon = projectionHorizon(unit, safeCount);
@@ -279,9 +269,7 @@ export function projectionPoints(
     const points: string[] = [today];
     for (let index = 1; index < safeCount; index += 1) {
       const point = addDays(today, index * 7 + 6);
-      points.push(
-        compareDateKeys(point, horizon) <= 0 ? point : horizon,
-      );
+      points.push(compareDateKeys(point, horizon) <= 0 ? point : horizon);
     }
     return points;
   }
@@ -294,9 +282,7 @@ export function projectionPoints(
     const points: string[] = [today];
     for (let index = 1; index < safeCount; index += 1) {
       const monthEnd = monthEndAfterOffset(today, index);
-      points.push(
-        compareDateKeys(monthEnd, horizon) <= 0 ? monthEnd : horizon,
-      );
+      points.push(compareDateKeys(monthEnd, horizon) <= 0 ? monthEnd : horizon);
     }
     return points;
   }
@@ -316,9 +302,7 @@ export function projectionPoints(
         year += 1;
       }
       const monthEnd = clampDay(year, month, daysInMonth(year, month));
-      points.push(
-        compareDateKeys(monthEnd, horizon) <= 0 ? monthEnd : horizon,
-      );
+      points.push(compareDateKeys(monthEnd, horizon) <= 0 ? monthEnd : horizon);
     }
   }
 

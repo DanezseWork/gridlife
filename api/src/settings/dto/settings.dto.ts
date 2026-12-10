@@ -68,29 +68,6 @@ function IsIanaTimezone(validationOptions?: ValidationOptions) {
   };
 }
 
-function IsPaydaysArray(validationOptions?: ValidationOptions) {
-  return function (object: object, propertyName: string) {
-    registerDecorator({
-      name: 'isPaydaysArray',
-      target: object.constructor,
-      propertyName,
-      options: {
-        message:
-          'paydays must be a non-empty array of day numbers (1-31) or "last"',
-        ...validationOptions,
-      },
-      validator: {
-        validate(value: unknown) {
-          if (!Array.isArray(value) || value.length < 1 || value.length > 4) {
-            return false;
-          }
-          return value.every(isDayOfMonthMarker);
-        },
-      },
-    });
-  };
-}
-
 function IsPeriodAnchorsShape(validationOptions?: ValidationOptions) {
   return function (object: object, propertyName: string) {
     registerDecorator({
@@ -172,7 +149,7 @@ export class UpdateSettingsDto {
 
   @ApiPropertyOptional({
     description: 'IANA timezone identifier',
-    example: 'Europe/Berlin',
+    example: 'UTC',
   })
   @IsOptional()
   @IsIanaTimezone()
@@ -222,24 +199,6 @@ export class UpdateSettingsDto {
   @IsOptional()
   @IsBoolean()
   completeOnboarding?: boolean;
-
-  // Legacy transition fields (kept until contract PR)
-  @ApiPropertyOptional({
-    description: 'Legacy flex spending target per half-month (nullable)',
-    nullable: true,
-  })
-  @ValidateIf((_, value) => value !== null && value !== undefined)
-  @IsNumber({ maxDecimalPlaces: 2 })
-  @Min(0)
-  flexTargetPerHalf?: number | null;
-
-  @ApiPropertyOptional({
-    description: 'Legacy monthly payday markers (day numbers 1-31 or "last")',
-    example: [15, 'last'],
-  })
-  @IsOptional()
-  @IsPaydaysArray()
-  paydays?: Array<number | 'last'>;
 
   @ApiPropertyOptional({
     description: 'Minimum savings balance floor (nullable)',

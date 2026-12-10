@@ -121,8 +121,6 @@ describe('Gridlife Data Model & Claude SQL Interface (e2e)', () => {
             budgetPeriod: 'semi_monthly',
             periodAnchors: [15, 'last'],
             budgetTarget: 5000,
-            flexTargetPerHalf: 5000,
-            paydays: [15, 'last'],
             savingsFloor: 20000,
             studySessionsPerWeek: 3,
             defaultSpendWallet: 'Cash',
@@ -161,12 +159,6 @@ describe('Gridlife Data Model & Claude SQL Interface (e2e)', () => {
               min: 0,
               group: 'run',
               sortOrder: 2,
-            },
-            {
-              key: 'study_session',
-              label: 'Study session',
-              type: 'text',
-              sortOrder: 3,
             },
           ],
         },
@@ -500,7 +492,6 @@ describe('Gridlife Data Model & Claude SQL Interface (e2e)', () => {
           reading_pages: 42,
           run_km: 5,
           run_seconds: 1560,
-          study_session: 'SQL 3',
           floor_day: true,
           habits: ['stud', 'flash'],
           done: ['budget', 'dental'],
@@ -567,7 +558,6 @@ describe('Gridlife Data Model & Claude SQL Interface (e2e)', () => {
           reading_pages: 42,
           run_km: 5,
           run_seconds: 1560,
-          study_session: 'SQL 3',
         },
         floor_day: true,
         no_spend: false,
@@ -709,7 +699,29 @@ describe('Gridlife Data Model & Claude SQL Interface (e2e)', () => {
         .expect(200);
       expect((overdueAfter.body as { data: unknown[] }).data).toEqual([]);
 
-      // Check-in derives spendingLogged = true when noSpend or notes include "no spend"
+      // Check-in derives spendingLogged strictly from transactions or noSpend (never from "no spend" notes)
+      const notesOnlyRes = await request(app.getHttpServer())
+        .put(`/checkins/${today}`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          values: {
+            reading_pages: 15,
+          },
+          floorDay: false,
+          noSpend: false,
+          notes: 'Quiet evening, no spend today',
+        })
+        .expect(200);
+      expect(
+        (notesOnlyRes.body as { data: { spendingLogged: boolean } }).data
+          .spendingLogged,
+      ).toBe(false);
+
+      const sqlNotesOnly = await callSqlJson<{
+        checkin: { spending_logged: boolean };
+      }>(`SELECT gridlife.claude_today($1::date) AS result`, today);
+      expect(sqlNotesOnly.checkin.spending_logged).toBe(false);
+
       const checkinRes = await request(app.getHttpServer())
         .put(`/checkins/${today}`)
         .set('Authorization', `Bearer ${token}`)
@@ -718,7 +730,6 @@ describe('Gridlife Data Model & Claude SQL Interface (e2e)', () => {
             reading_pages: 30,
             run_km: 4.5,
             run_seconds: 1350,
-            study_session: 'Indexing 2',
           },
           floorDay: false,
           noSpend: true,

@@ -70,7 +70,11 @@ export class PlannedTransactionsController {
     let safeUnit: 'week' | 'month' | 'year' = 'month';
     let safeCount = 1;
 
-    if (query.unit === 'week' || query.unit === 'month' || query.unit === 'year') {
+    if (
+      query.unit === 'week' ||
+      query.unit === 'month' ||
+      query.unit === 'year'
+    ) {
       safeUnit = query.unit;
       const parsed = Number.parseInt(query.count ?? '1', 10);
       safeCount = Number.isFinite(parsed) ? parsed : 1;

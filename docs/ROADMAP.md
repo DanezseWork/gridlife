@@ -1,41 +1,51 @@
 # Roadmap
 
-What is done, what is next, and known gaps. Ask the owner before starting anything not listed under "Next".
+What has shipped, what is planned next, and approachable **Good First Issues** for contributors. Please open an issue or discussion before starting major unlisted features so we keep Gridlife fast, single-owner, and free-tier friendly.
 
-## Done (Dec 2026)
+---
 
-- Hosting on Supabase (schema `gridlife`) + two Vercel projects. Live at https://gridlife-rho.vercel.app (web) and https://gridlife-api.vercel.app (API).
-- One-time import of the owner's wallets, recurring bills, habits and open tasks from Notion and Google Calendar (see [DECISIONS.md](DECISIONS.md#d11-notion-stays-the-source-of-truth-gridlife-data-was-a-one-time-import-dec-9-2026)).
-- Faster tab loading: API in Tokyo, diff-based habit-task sync, client cache + prefetch.
-- Simplified theming to Dark and Light mode only, unified clean minimal cards across all tabs, and fixed light-mode surfaces and contrast (see [DECISIONS.md](DECISIONS.md#d12-dark-and-light-mode-only-clean-minimal-ui-across-all-tabs-dec-9-2026)).
-- Replaced Notion Money Log, Tasks, and Daily Check-in as single source of truth: transaction categories, `excludeFromFlex`, and `0`-amount expenses; budget settings on `UserSettings` + Settings UI; open-loop tasks (`status`, `kind`, `area`) with an actionable Overdue section; `DailyCheckin` model and one-tap Check-in card; and the compact `gridlife.*` Claude SQL interface (see [DECISIONS.md](DECISIONS.md#d13-gridlife-replaces-notion-as-single-source-of-truth-claude-uses-a-compact-postgres-sql-interface-dec-9-2026) and [CLAUDE_INTERFACE.md](CLAUDE_INTERFACE.md)).
-- Added the **Study** tab (`/study`) to replace Anki: `StudyPlan`, `StudyPhase` (ordered unlocking + boss checkpoints), and `StudySession` ladders; `Deck`, `Card`, and `ReviewLog` scheduled server-side with `ts-fsrs` and per-deck `newPerDay` limits; Anki plain-text (`.txt`) and `.csv` import/export; derived XP, level curve, and `floorDay`-protected study streaks; automatic `linkedHabitId` and `"Anki"` habit completion; and `claude_study`, `add_cards`, `add_sessions`, `complete_session`, plus `claude_today.study` (see [DECISIONS.md](DECISIONS.md#d14-study-tab-with-derived-progression-and-server-side-fsrs-flashcards-replaces-anki-dec-9-2026)).
-- Rebuilt **Study Sessions** around evidence-based practice: versioned `content` v1 JSON validated in both NestJS and Postgres (`_validate_session_content`), kind templates (`build`, `rebuild`, `explain`, `checkpoint`), `StudyMaterial` library + `StudySessionMaterial` links, resumable `StudySessionAttempt` full-screen runner with interleaved warm-up deck cards, deliverable-gated reference answers (`+5 XP` deliverable bonus), `0–2` rubric self-assessment & ≥ 80% Solo boss checkpoint gating + `"Create fix session"`, clipboard AI prompt + JSON import + portable Plan Packs (`examples/study-packs/sql-fundamentals.json`), read-only finished-session display on Check-in, and `get_session`, `set_session_content`, `add_materials`, `session_report` (see [STUDY_SESSIONS.md](STUDY_SESSIONS.md) and [DECISIONS.md](DECISIONS.md#d15-structured-evidence-based-study-sessions-attempts-materials-library-and-plan-packs-dec-9-2026)).
-- Made Gridlife **publicly self-hostable** (**expand** step of expand → migrate → contract): per-user `Category`, `Area`, and `CheckinField` tables + Settings editors; `DailyCheckin.values` JSONB, `noSpend` toggle, and grouped pace calculation; configurable `budgetPeriod` (`monthly | semi_monthly | biweekly | weekly | none`), `periodAnchors`, `budgetTarget`, `floorDayLabel`, and `USD` default currency; `Deck.completionHabitId` replacing literal `"Anki"` matching; `gridlife._budget_period_bounds` + `gridlife.claude_config()` while keeping all existing SQL function names and dual-writing legacy columns; guarded first-run `/setup` (`SETUP_TOKEN`) + `npm run create-owner` + mobile-first `/onboarding` wizard; and production `JWT_SECRET` enforcement, `@nestjs/throttler` rate limiting, `NEXT_PUBLIC_DEMO_MODE`, and `ENABLE_SWAGGER` gating (see [DECISIONS.md](DECISIONS.md#d16-public-self-hostable-single-owner-architecture-via-expand--migrate--contract-dec-10-2026)).
+## Shipped
 
-## Next
+- **Core dashboard**: Mobile-first Habits (flexible schedules, multi-count targets, streaks, contribution grids, per-day skip/add), Tasks (subtasks, drag-and-drop, open-loop `status`/`kind`/`area`, actionable Overdue section, monthly heatmap), and Finance (multi-currency wallets, computed balances, live FX totals, auto-materializing planned transactions, historical & projected charts).
+- **Clean Dark & Light UI**: Contrast-safe per-habit and per-wallet colors across Dark and Light themes, plus in-memory GET response caching and background route prefetching.
+- **Study (Structured Sessions v2 & Server-Side FSRS)**: Ordered `StudyPlan` → `StudyPhase` → `StudySession` ladders, resumable full-screen `StudySessionAttempt` runner, `0–2` rubric self-assessment & `>= 80%` Solo boss checkpoint gating, `StudyMaterial` library, portable JSON Plan Packs, and server-side `ts-fsrs` flashcards with Anki `.txt`/`.csv` import-export ([`STUDY_SESSIONS.md`](STUDY_SESSIONS.md)).
+- **Public Self-Hosting & Zero Personal Hardcoding**: Guarded first-run `/setup` (`SETUP_TOKEN`) + `npm run create-owner`, skippable `/onboarding` wizard, per-user `Category`, `Area`, and `CheckinField` editors, configurable `budgetPeriod` (`monthly | semi_monthly | biweekly | weekly | none`), `Deck.completionHabitId`, optional `gridlife.*` SQL assistant interface ([`ASSISTANT_SQL.md`](ASSISTANT_SQL.md)), contract migration dropping all legacy columns, MIT license, and GitHub Actions CI.
 
-### 1. iOS app (Capacitor)
+---
 
-Wrap `web` with Capacitor and install it on the owner's iPhone with a free Apple ID. Rough estimate: 4 to 6 hours. Steps:
+## Planned Next
 
-1. **Static export.** Set `output: "export"` in `web/next.config.ts` and make `npm run build` produce `web/out`. All app pages are already client components, and as of Dec 2026 there are no dynamic routes, route handlers, middleware or `next/image` uses. The one blocker found: `app/page.tsx` calls server `redirect("/tasks")`, which does not work in a static export. Replace it with a client-side redirect.
-2. **Capacitor.** Add `@capacitor/core`, `@capacitor/cli`, `@capacitor/ios`, `npx cap init`, `webDir: "out"`, `npx cap add ios`. Keep the Vercel web build working: the export must still deploy to Vercel.
-3. **API access.** The app calls the production API (`NEXT_PUBLIC_API_URL=https://gridlife-api.vercel.app` at build time). Add `capacitor://localhost` to the API's `CORS_ORIGIN` env var in Vercel. Keep sending `X-Timezone-Offset`.
-4. **Auth storage.** `localStorage` works in the WKWebView. Optionally move the token to `@capacitor/preferences` so iOS does not evict it.
-5. **Local notifications** with `@capacitor/local-notifications`: habit reminders and planned-bill reminders, scheduled on the device from data the app already loads. No push notifications (needs the paid Apple program).
-6. **Safe areas and polish.** The layout is already safe-area aware. Check the status bar, keyboard and the bottom tab bar on a notched iPhone. Add an app icon and splash.
-7. **Install guide** in the README: open `web/ios/App` in Xcode, sign with a personal team, run on the device, and re-sign every 7 days (or set up SideStore for auto-refresh).
+### 1. iOS App (Capacitor Static Export Wrap)
+Wrap `web/` with Capacitor so self-hosters can sideload a native iOS build onto an iPhone using a free Apple ID (or paid team if they have one):
+1. **Static export compatibility**: Replace server `redirect("/tasks")` in `web/app/page.tsx` with a client-side redirect so `output: "export"` in `web/next.config.ts` emits `web/out` while preserving normal Vercel deployments.
+2. **Capacitor shell**: Add `@capacitor/core`, `@capacitor/cli`, and `@capacitor/ios` (`webDir: "out"`), documenting `capacitor://localhost` in `CORS_ORIGIN` and preserving `X-Timezone-Offset` on all requests.
+3. **Token persistence & local notifications**: Store JWT in `@capacitor/preferences` (avoiding WKWebView `localStorage` eviction) and schedule on-device habit and planned-bill reminders via `@capacitor/local-notifications` (zero paid push/APNs requirement).
+4. **Sideloading guide**: Step-by-step Xcode personal-team signing and 7-day refresh / SideStore instructions.
 
-### 2. Contract migration (follow-up PR)
+### 2. Restore Archived Habits
+Categories, Task Areas, Check-in Fields, Study Plans, and Study Materials already support archiving and restoring. Add an **Archived habits** drawer in Habits or Settings so soft-deleted habits (`Habit.archivedAt`) can be restored with their historical streaks and logs intact.
 
-- After the expand migration is deployed and daily assistant workflows use `claude_config()`, `DailyCheckin.values`, `noSpend`, and `budgetPeriod`, drop the legacy columns (`DailyCheckin.bibleRecapDay / runKm / runSeconds / studySession / phoneOut` and `UserSettings.paydays / flexTargetPerHalf`) and remove dual-write paths.
+### 3. Lightweight Attachments (Later)
+Optional receipt or study-artifact attachments designed strictly within free-tier storage limits (e.g., opt-in S3-compatible / Supabase Storage bucket within the 1 GB free allowance, never required for core operation).
 
-### 3. Small gaps
+### 4. Optional BYOK Server-Side AI Study Generation (Later)
+Today, Study Sessions support zero-API authoring via **Copy AI prompt → Import JSON** and portable Plan Packs. Later, support an **optional** user-supplied API key (Bring Your Own Key) to generate validated v1 session drafts and card seeds in-app — strictly opt-in, with zero required paid services.
 
-- No restore UI for archived habits.
-- Lint errors that predate the December changes: 2 in `api`, 4 in `web` (`react-hooks/set-state-in-effect` / `react-hooks/static-components`). New code should not add more.
+---
 
-## Not planned
+## Good First Issues
 
-App Store or TestFlight distribution, push notifications, public sign-up, multiple users, paid tiers of any service.
+Looking for a self-contained contribution? These fit cleanly into the existing architecture:
+
+1. **Archived habits restore UI** — Expose `includeArchived=true` on `GET /habits` + `PATCH /habits/:id` (`archived: false`) and add a restore toggle matching Settings' archived Categories/Areas lists.
+2. **Static-export client redirect on `/`** — Convert `web/app/page.tsx` from server `redirect("/tasks")` to a lightweight client redirect and verify `output: "export"` builds cleanly.
+3. **CSV export for Finance transactions** — Add a client-side or API CSV export for filtered transactions (date, type, category, amount, currency, wallet, note).
+4. **Keyboard shortcuts in FSRS flashcard review** — Support `Space` to flip a card and `1`–`4` (`Again / Hard / Good / Easy`) on desktop during `/study` review sessions.
+5. **Community Study Plan Packs** — Contribute additional validated, domain-generic reference packs under `examples/study-packs/` (e.g., Git internals, HTTP & networking, TypeScript narrowing) tested against `session-content.validator.ts`.
+6. **Check-in history sparkline / summary** — Optional 14- or 30-day trend view for numeric and rating `CheckinField`s on `/tasks` or a drawer.
+
+---
+
+## Out of Scope
+
+Multi-tenant user accounts, public registration, collaborative/shared workspaces, and mandatory paid third-party services.

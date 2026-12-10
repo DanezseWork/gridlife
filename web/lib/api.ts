@@ -140,9 +140,9 @@ export const BUDGET_PERIODS = [
 ] as const;
 export type BudgetPeriod = (typeof BUDGET_PERIODS)[number];
 
-export type PaydayMarker = number | "last";
+export type DayOfMonthMarker = number | "last";
 export type PeriodAnchors =
-  | PaydayMarker[]
+  | DayOfMonthMarker[]
   | { anchor: string }
   | { weekStart: number };
 
@@ -158,8 +158,6 @@ export interface UserSettings {
   budgetTarget: string | null;
   floorDayLabel: string;
   onboardedAt: string | null;
-  flexTargetPerHalf: string | null;
-  paydays: PaydayMarker[];
   savingsFloor: string | null;
   studySessionsPerWeek: number | null;
   defaultSpendWallet: string | null;
@@ -246,18 +244,13 @@ export interface DailyCheckin {
   noSpend: boolean;
   floorDay: boolean;
   notes: string | null;
-  bibleRecapDay?: number | null;
-  runKm?: string | null;
-  runSeconds?: number | null;
-  studySession?: string | null;
-  phoneOut?: boolean;
 }
 
 export interface DailyCheckinResponse {
   date: string;
   checkin: DailyCheckin | null;
   spendingLogged: boolean;
-  completedStudySessions?: string[];
+  completedStudySessions: string[];
 }
 
 export interface AvailableHabit {
@@ -723,8 +716,7 @@ export interface StudyReviewCardResponse {
   card: StudyCardItem;
   requeueCard: StudyCardItem | null;
   deckDoneForToday: boolean;
-  completionHabitCompleted?: string | null;
-  ankiHabitCompleted: string | null;
+  completionHabitCompleted: string | null;
   progression: StudyProgression;
 }
 
@@ -1198,8 +1190,6 @@ export const api = {
     budgetTarget?: number | null;
     floorDayLabel?: string;
     completeOnboarding?: boolean;
-    flexTargetPerHalf?: number | null;
-    paydays?: PaydayMarker[];
     savingsFloor?: number | null;
     studySessionsPerWeek?: number | null;
     defaultSpendWallet?: string | null;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, type HTMLAttributes } from "react";
+import { createElement, useMemo, type HTMLAttributes } from "react";
 import { Check, GripVertical, Pencil, Plus } from "lucide-react";
 import { HabitFrequencyBadge } from "@/components/habit-frequency-badge";
 import { ToggleSwitch } from "@/components/toggle-switch";
@@ -39,7 +39,6 @@ export function HabitCard({
   const displayColor = getReadableItemColor(habit.color, mode);
   const onDisplayColor = getOnAccentColor(displayColor);
   const todayKey = getTodayKey();
-  const Icon = getHabitIconComponent(habit.icon);
   const todayProgress = getDayProgress(habit, todayKey);
   const denseGrid = weekCount > 26;
   const isTracking = habit.trackingEnabled;
@@ -131,7 +130,10 @@ export function HabitCard({
               background: `color-mix(in srgb, ${displayColor} 15%, transparent)`,
             }}
           >
-            <Icon className="h-5 w-5 sm:h-6 sm:w-6" style={{ color: displayColor }} />
+            {createElement(getHabitIconComponent(habit.icon), {
+              className: "h-5 w-5 sm:h-6 sm:w-6",
+              style: { color: displayColor },
+            })}
           </div>
 
           <div className="min-w-0 flex-1 pt-0.5">

@@ -7,13 +7,16 @@ import {
 import { Observable, map } from 'rxjs';
 
 @Injectable()
-export class ResponseInterceptor implements NestInterceptor {
+export class ResponseInterceptor implements NestInterceptor<
+  unknown,
+  { data: unknown; timestamp: string }
+> {
   intercept(
     _context: ExecutionContext,
-    next: CallHandler,
-  ): Observable<unknown> {
+    next: CallHandler<unknown>,
+  ): Observable<{ data: unknown; timestamp: string }> {
     return next.handle().pipe(
-      map((data) => ({
+      map((data: unknown) => ({
         data,
         timestamp: new Date().toISOString(),
       })),

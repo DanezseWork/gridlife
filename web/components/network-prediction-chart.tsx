@@ -115,30 +115,34 @@ export function NetworkPredictionChart({
   });
   const [customMode, setCustomMode] = useState(false);
   const [customCountInput, setCustomCountInput] = useState("1");
-  const [data, setData] = useState<NetworkProjectionPoint[]>([]);
-  const [loading, setLoading] = useState(true);
+  const requestKey = `${range.unit}:${range.count}:${refreshKey}:${wallets.map((w) => `${w.id}:${w.balance}:${w.currency}`).join(",")}`;
+  const [projectionState, setProjectionState] = useState<{
+    key: string | null;
+    data: NetworkProjectionPoint[];
+  }>({ key: null, data: [] });
+
+  const data = projectionState.data;
+  const loading =
+    projectionState.key !== requestKey && projectionState.data.length === 0;
 
   useEffect(() => {
     let cancelled = false;
-    const hasExistingData = data.length > 0;
-    if (!hasExistingData) {
-      setLoading(true);
-    }
     api
       .getNetworkProjection(range)
       .then((projection) => {
-        if (!cancelled) setData(projection);
+        if (!cancelled) {
+          setProjectionState({ key: requestKey, data: projection });
+        }
       })
       .catch(() => {
-        if (!cancelled) setData([]);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setProjectionState({ key: requestKey, data: [] });
+        }
       });
     return () => {
       cancelled = true;
     };
-  }, [range, wallets, refreshKey]);
+  }, [range, wallets, refreshKey, requestKey]);
 
   const currencies = useMemo(
     () => getActiveCurrencies(data, wallets),

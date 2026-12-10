@@ -240,29 +240,22 @@ model UserSettings {
   budgetTarget         Decimal?  @db.Decimal(12, 2)
   floorDayLabel        String    @default("Rest day")
   onboardedAt          DateTime?
-  flexTargetPerHalf    Decimal?  @db.Decimal(12, 2)
-  paydays              Json      @default("[15, \"last\"]")
   savingsFloor         Decimal?  @db.Decimal(12, 2)
   studySessionsPerWeek Int?
   defaultSpendWallet   String?
 }
 
 model DailyCheckin {
-  id            String   @id @default(uuid())
-  userId        String
-  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  date          DateTime @db.Date
-  values        Json     @default("{}")
-  noSpend       Boolean  @default(false)
-  bibleRecapDay Int?
-  runKm         Decimal? @db.Decimal(6, 2)
-  runSeconds    Int?
-  studySession  String?
-  floorDay      Boolean  @default(false)
-  phoneOut      Boolean  @default(false)
-  notes         String?
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @default(now()) @updatedAt
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date      DateTime @db.Date
+  values    Json     @default("{}")
+  noSpend   Boolean  @default(false)
+  floorDay  Boolean  @default(false)
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
 
   @@unique([userId, date])
   @@index([userId, date])

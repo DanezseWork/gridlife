@@ -1,8 +1,10 @@
 # Gridlife Web
 
-Next.js frontend for [Gridlife](../README.md) — habits, tasks, finance, and settings.
+Next.js 16 + React 19 + Tailwind CSS 4 frontend for [Gridlife](../README.md).
 
-## Quick start
+## Local Development
+
+With the API running on `http://localhost:3000`:
 
 ```bash
 cp .env.example .env.local
@@ -10,31 +12,29 @@ npm install
 npm run dev
 ```
 
-App: http://localhost:3001 (API expected at http://localhost:3000).
-
-## Environment
-
-| Variable | Description |
-|----------|-------------|
-| `NEXT_PUBLIC_API_URL` | Backend API base URL (default `http://localhost:3000`) |
+Open `http://localhost:3001`.
 
 ## Scripts
 
-| Script | Purpose |
-|--------|---------|
-| `npm run dev` | Dev server on port 3001 |
-| `npm run build` | Production build |
-| `npm run start` | Production server |
-| `npm run lint` | ESLint |
+| Command | Description |
+|---------|-------------|
+| `npm run dev` | Start Next.js dev server on port `3001` |
+| `npm run lint` | Run ESLint |
+| `npm run build` | Create a production build |
+| `npm run start` | Serve the production build |
 
 ## Routes
 
-| Route | Page |
-|-------|------|
-| `/login` | Sign in |
-| `/habits` | Habit tracking |
-| `/tasks` | Daily tasks + calendar (default) |
-| `/finance` | Wallets, transactions, charts |
-| `/settings` | Theme + logout |
+| Route | Purpose |
+|-------|---------|
+| `/` | Redirects to `/tasks` |
+| `/setup` | First-run owner creation when `0` users exist (requires `SETUP_TOKEN`) |
+| `/login` | Sign in + theme toggle |
+| `/onboarding` | Skippable setup wizard shown until `settings.onboardedAt` is set |
+| `/tasks` | Daily tasks, daily check-in card, overdue open loops, and completion calendar |
+| `/habits` | Habit cards, contribution heatmaps, streaks, and per-habit calendar |
+| `/study` | Study plans, phase ladders, structured session runner, materials, and FSRS flashcards |
+| `/finance` | Wallets, transactions, network charts, and planned transaction queue |
+| `/settings` | Theme, spending budget & locale, categories, task areas, check-in fields, and logout |
 
-See the [root README](../README.md) for features, design system, and deployment.
+See [`docs/CONFIGURATION.md`](../docs/CONFIGURATION.md) and [`docs/SELF_HOSTING.md`](../docs/SELF_HOSTING.md) for configuration and deployment.

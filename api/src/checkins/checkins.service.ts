@@ -334,32 +334,16 @@ export class CheckinsService {
       where: { userId },
       select: {
         values: true,
-        bibleRecapDay: true,
-        runKm: true,
-        runSeconds: true,
-        studySession: true,
-        phoneOut: true,
       },
     });
 
-    const hasData = checkins.some((row) => {
-      if (
-        row.values &&
+    const hasData = checkins.some(
+      (row) =>
+        Boolean(row.values) &&
         typeof row.values === 'object' &&
         !Array.isArray(row.values) &&
-        Object.prototype.hasOwnProperty.call(row.values, field.key)
-      ) {
-        return true;
-      }
-      if (field.key === 'bible_recap_day' && row.bibleRecapDay !== null)
-        return true;
-      if (field.key === 'run_km' && row.runKm !== null) return true;
-      if (field.key === 'run_seconds' && row.runSeconds !== null) return true;
-      if (field.key === 'study_session' && row.studySession !== null)
-        return true;
-      if (field.key === 'phone_out' && row.phoneOut) return true;
-      return false;
-    });
+        Object.prototype.hasOwnProperty.call(row.values, field.key),
+    );
 
     if (hasData) {
       throw new BadRequestException(
@@ -412,13 +396,9 @@ export class CheckinsService {
 
   private computeSpendingLogged(
     txCount: number,
-    checkin: Pick<DailyCheckin, 'noSpend' | 'notes'> | null,
+    checkin: Pick<DailyCheckin, 'noSpend'> | null,
   ): boolean {
-    return (
-      txCount > 0 ||
-      Boolean(checkin?.noSpend) ||
-      /no spend/i.test(checkin?.notes ?? '')
-    );
+    return txCount > 0 || Boolean(checkin?.noSpend);
   }
 
   async findForDate(userId: string, dateKey: string) {
@@ -478,111 +458,28 @@ export class CheckinsService {
         : {};
 
     const nextValues: Record<string, Prisma.JsonValue> = { ...existingValues };
-    const touchedKeys = new Set<string>();
 
-    // Merge legacy DTO props into incoming map so both payloads dual-write cleanly
-    const incoming: Record<string, unknown> = {
-      ...(dto.bibleRecapDay !== undefined && {
-        bible_recap_day: dto.bibleRecapDay,
-      }),
-      ...(dto.runKm !== undefined && { run_km: dto.runKm }),
-      ...(dto.runSeconds !== undefined && { run_seconds: dto.runSeconds }),
-      ...(dto.studySession !== undefined && {
-        study_session: dto.studySession,
-      }),
-      ...(dto.phoneOut !== undefined && { phone_out: dto.phoneOut }),
-      ...(dto.values ?? {}),
-    };
-
-    const legacyDefaults: Record<
-      string,
-      Pick<CheckinField, 'key' | 'type' | 'min' | 'max'>
-    > = {
-      bible_recap_day: {
-        key: 'bible_recap_day',
-        type: 'integer',
-        min: 1,
-        max: 366,
-      },
-      run_km: { key: 'run_km', type: 'decimal', min: 0, max: 500 },
-      run_seconds: { key: 'run_seconds', type: 'duration', min: 0, max: 86400 },
-      study_session: {
-        key: 'study_session',
-        type: 'text',
-        min: null,
-        max: null,
-      },
-      phone_out: { key: 'phone_out', type: 'boolean', min: null, max: null },
-    };
-
-    for (const [key, rawVal] of Object.entries(incoming)) {
+    for (const [key, rawVal] of Object.entries(dto.values ?? {})) {
       const field = fieldByKey.get(key);
-      if (field) {
-        // If field is archived and caller passed back its unchanged existing value, keep it intact
-        if (field.archivedAt !== null) {
-          if (existingValues[key] === rawVal) {
-            continue;
-          }
-          throw new BadRequestException(`Check-in field "${key}" is archived`);
-        }
-        const validated = validateCheckinFieldValue(field, rawVal);
-        if (validated === null) {
-          delete nextValues[key];
-        } else {
-          nextValues[key] = validated;
-        }
-        touchedKeys.add(key);
-        continue;
+      if (!field) {
+        throw new BadRequestException(`Unknown check-in field "${key}"`);
       }
 
-      // Transition compatibility for legacy DTO callers when no CheckinField row was created
-      if (key in legacyDefaults && !(dto.values && key in dto.values)) {
-        const validated = validateCheckinFieldValue(
-          legacyDefaults[key],
-          rawVal,
-        );
-        if (validated === null) {
-          delete nextValues[key];
-        } else {
-          nextValues[key] = validated;
+      // If field is archived and caller passed back its unchanged existing value, keep it intact
+      if (field.archivedAt !== null) {
+        if (existingValues[key] === rawVal) {
+          continue;
         }
-        touchedKeys.add(key);
-        continue;
+        throw new BadRequestException(`Check-in field "${key}" is archived`);
       }
 
-      throw new BadRequestException(`Unknown check-in field "${key}"`);
+      const validated = validateCheckinFieldValue(field, rawVal);
+      if (validated === null) {
+        delete nextValues[key];
+      } else {
+        nextValues[key] = validated;
+      }
     }
-
-    // Dual-write legacy columns whenever their key was touched
-    const nextBible = touchedKeys.has('bible_recap_day')
-      ? typeof nextValues.bible_recap_day === 'number'
-        ? nextValues.bible_recap_day
-        : null
-      : undefined;
-
-    const nextRunKm = touchedKeys.has('run_km')
-      ? typeof nextValues.run_km === 'number'
-        ? new Prisma.Decimal(nextValues.run_km)
-        : null
-      : undefined;
-
-    const nextRunSeconds = touchedKeys.has('run_seconds')
-      ? typeof nextValues.run_seconds === 'number'
-        ? nextValues.run_seconds
-        : null
-      : undefined;
-
-    const nextStudySession = touchedKeys.has('study_session')
-      ? typeof nextValues.study_session === 'string'
-        ? nextValues.study_session
-        : null
-      : undefined;
-
-    const nextPhoneOut = touchedKeys.has('phone_out')
-      ? typeof nextValues.phone_out === 'boolean'
-        ? nextValues.phone_out
-        : false
-      : undefined;
 
     const notes =
       dto.notes === undefined ? undefined : dto.notes?.trim() || null;
@@ -595,13 +492,6 @@ export class CheckinsService {
           ...(dto.noSpend !== undefined && { noSpend: dto.noSpend }),
           ...(dto.floorDay !== undefined && { floorDay: dto.floorDay }),
           ...(notes !== undefined && { notes }),
-          ...(nextBible !== undefined && { bibleRecapDay: nextBible }),
-          ...(nextRunKm !== undefined && { runKm: nextRunKm }),
-          ...(nextRunSeconds !== undefined && { runSeconds: nextRunSeconds }),
-          ...(nextStudySession !== undefined && {
-            studySession: nextStudySession,
-          }),
-          ...(nextPhoneOut !== undefined && { phoneOut: nextPhoneOut }),
         },
         create: {
           userId,
@@ -610,11 +500,6 @@ export class CheckinsService {
           noSpend: dto.noSpend ?? false,
           floorDay: dto.floorDay ?? false,
           notes: notes ?? null,
-          bibleRecapDay: nextBible ?? null,
-          runKm: nextRunKm ?? null,
-          runSeconds: nextRunSeconds ?? null,
-          studySession: nextStudySession ?? null,
-          phoneOut: nextPhoneOut ?? false,
         },
       }),
       this.prisma.transaction.count({
@@ -648,11 +533,6 @@ export class CheckinsService {
       noSpend: checkin.noSpend,
       floorDay: checkin.floorDay,
       notes: checkin.notes,
-      bibleRecapDay: checkin.bibleRecapDay,
-      runKm: checkin.runKm ? checkin.runKm.toString() : null,
-      runSeconds: checkin.runSeconds,
-      studySession: checkin.studySession,
-      phoneOut: checkin.phoneOut,
     };
   }
 }
