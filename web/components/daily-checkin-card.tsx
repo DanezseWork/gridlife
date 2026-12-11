@@ -6,7 +6,9 @@ import type {
   CheckinField,
   DailyCheckin,
   DailyCheckinResponse,
+  FlexBudgetSummary,
 } from "@/lib/api";
+import { formatMoney, resolveCurrency } from "@/lib/currencies";
 import { cn } from "@/lib/utils";
 
 const inputStyle = {
@@ -139,6 +141,8 @@ export interface DailyCheckinCardProps {
   data: DailyCheckinResponse | null;
   fields: CheckinField[];
   floorDayLabel?: string;
+  flexBudget?: FlexBudgetSummary | null;
+  currency?: string;
   editable: boolean;
   onSave: (payload: {
     values: Record<string, unknown>;
@@ -146,6 +150,35 @@ export interface DailyCheckinCardProps {
     floorDay: boolean;
     notes: string | null;
   }) => Promise<void>;
+}
+
+function formatCheckinFlexLine(
+  flexBudget: FlexBudgetSummary | null | undefined,
+  date: string,
+  currency?: string,
+): { text: string; isOver: boolean } | null {
+  if (
+    !flexBudget ||
+    flexBudget.target === null ||
+    flexBudget.left === null ||
+    flexBudget.perDayLeft === null
+  ) {
+    return null;
+  }
+  if (date < flexBudget.window.start || date > flexBudget.window.end) {
+    return null;
+  }
+  const cur = resolveCurrency(currency);
+  if (flexBudget.left < 0) {
+    return {
+      text: `${formatMoney(Math.abs(flexBudget.left), cur)} over · ${formatMoney(0, cur)}/day`,
+      isOver: true,
+    };
+  }
+  return {
+    text: `${formatMoney(flexBudget.left, cur)} left · ${formatMoney(flexBudget.perDayLeft, cur)}/day`,
+    isOver: false,
+  };
 }
 
 function checkinSignature(
@@ -185,16 +218,22 @@ function initialDraftForField(
 }
 
 function EditableCheckinForm({
+  date,
   checkin,
   activeFields,
   floorLabel,
+  flexBudget,
+  currency,
   serverSpendingLogged,
   completedStudySessions,
   onSave,
 }: {
+  date: string;
   checkin: DailyCheckin | null;
   activeFields: CheckinField[];
   floorLabel: string;
+  flexBudget?: FlexBudgetSummary | null;
+  currency?: string;
   serverSpendingLogged: boolean;
   completedStudySessions: string[];
   onSave: DailyCheckinCardProps["onSave"];
@@ -226,6 +265,9 @@ function EditableCheckinForm({
   }, [activeFields, drafts]);
 
   const spendingLogged = serverSpendingLogged || noSpend;
+  const flexLine = spendingLogged
+    ? formatCheckinFlexLine(flexBudget, date, currency)
+    : null;
 
   const nonBooleanFields = activeFields.filter((f) => f.type !== "boolean");
   const booleanFields = activeFields.filter((f) => f.type === "boolean");
@@ -360,6 +402,18 @@ function EditableCheckinForm({
             {spendingLogged && <Check className="h-3 w-3" strokeWidth={2.5} />}
             {spendingLogged ? "Spend logged" : "Spend not logged"}
           </span>
+          {flexLine && (
+            <span
+              className="font-data inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-medium tabular-nums"
+              style={{
+                background: "var(--color-surface-subtle)",
+                border: "1px solid var(--color-border)",
+                color: flexLine.isOver ? "var(--color-expense)" : undefined,
+              }}
+            >
+              {flexLine.text}
+            </span>
+          )}
           {livePaceBadges.map((pace) => (
             <span
               key={pace}
@@ -596,6 +650,8 @@ export function DailyCheckinCard({
   data,
   fields,
   floorDayLabel = "Rest day",
+  flexBudget,
+  currency,
   editable,
   onSave,
 }: DailyCheckinCardProps) {
@@ -614,6 +670,9 @@ export function DailyCheckinCard({
     const values = checkin?.values ?? {};
     const knownKeys = new Set(fields.map((f) => f.key));
     const paceBadges = computeGroupPaceBadges(fields, values);
+    const flexLine = spendingLogged
+      ? formatCheckinFlexLine(flexBudget, date, currency)
+      : null;
 
     const fieldItems = [
       ...fields.map((f) => formatReadOnlyFieldSummary(f, values[f.key])),
@@ -635,6 +694,7 @@ export function DailyCheckinCard({
         : null,
       checkin?.floorDay ? floorLabel : null,
       checkin?.noSpend ? "No spend" : spendingLogged ? "Spend logged" : null,
+      flexLine ? flexLine.text : null,
     ].filter(Boolean);
 
     if (summaryItems.length === 0 && !checkin?.notes) return null;
@@ -659,9 +719,12 @@ export function DailyCheckinCard({
   return (
     <EditableCheckinForm
       key={`${date}:${checkinSignature(checkin, activeFields)}`}
+      date={date}
       checkin={checkin}
       activeFields={activeFields}
       floorLabel={floorLabel}
+      flexBudget={flexBudget}
+      currency={currency}
       serverSpendingLogged={spendingLogged}
       completedStudySessions={completedStudySessions}
       onSave={onSave}

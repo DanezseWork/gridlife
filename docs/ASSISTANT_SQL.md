@@ -1,6 +1,6 @@
 # Optional SQL Assistant Interface (`gridlife.*`)
 
-Gridlife includes an optional set of **19 PL/pgSQL functions** inside the `gridlife` schema designed for AI assistants (such as Claude via the Supabase MCP server) as well as **any SQL client** (`psql`, TablePlus, DBeaver, or custom scripts).
+Gridlife includes an optional set of **20 PL/pgSQL functions** inside the `gridlife` schema designed for AI assistants (such as Claude via the Supabase MCP server) as well as **any SQL client** (`psql`, TablePlus, DBeaver, or custom scripts).
 
 ---
 
@@ -55,7 +55,7 @@ Omit `--read-only` from `args`. Instruct your assistant to call **`SELECT gridli
 
 ## Discovery First: `gridlife.claude_config()`
 
-Always call `gridlife.claude_config()` first so your client or assistant knows the deployment's configured currency, timezone, budget period, active category/area slugs, income sources (`kind` `"income"` or `"both"`), active planned income rules (`expected_income`), check-in field keys/types, and wallets.
+Always call `gridlife.claude_config()` first so your client or assistant knows the deployment's configured currency, timezone, budget period, active category/area slugs, income sources (`kind` `"income"` or `"both"`), active planned income rules (`expected_income`), layered budgets (`budgets`), check-in field keys/types, and wallets.
 
 ```sql
 SELECT gridlife.claude_config();
@@ -86,6 +86,10 @@ SELECT gridlife.claude_config();
   ],
   "expected_income": [
     {"note": "Bi-weekly paycheck", "category": "paycheck", "amount": 2200, "schedule": "weekly Fri", "wallet": "Checking", "auto_post": false}
+  ],
+  "budgets": [
+    {"name": "Food & Groceries", "amount": 450, "period": "monthly", "categories": ["food", "groceries"]},
+    {"name": "Weekend Coast Trip", "amount": 600, "period": "once", "categories": []}
   ],
   "areas": [
     {"slug": "work", "name": "Work"},
@@ -169,6 +173,37 @@ SELECT gridlife.claude_flex();
   "per_day_left": 72,
   "prev": {"start": "2026-05-01", "end": "2026-05-31", "spent": 1390, "target": 1500}
 }
+```
+
+### `gridlife.claude_budgets(p_date date default null)`
+Computes active (`archivedAt IS NULL`) category and one-off budgets for `p_date` (default: local today in `UserSettings.timezone`), sorted by `pct` descending. Matches non-adjustment expenses dated in each budget's current window (`budget_period | monthly | weekly | once`) where `budgetId = budget.id OR (budgetId IS NULL AND category = ANY(budget.categories))`.
+
+```sql
+SELECT gridlife.claude_budgets();
+```
+```json
+[
+  {
+    "name": "Food & Groceries",
+    "amount": 450,
+    "spent": 360,
+    "left": 90,
+    "pct": 80,
+    "status": "warning",
+    "window": {"start": "2026-06-01", "end": "2026-06-30"},
+    "per_day_left": 6
+  },
+  {
+    "name": "Weekend Coast Trip",
+    "amount": 600,
+    "spent": 198,
+    "left": 402,
+    "pct": 33,
+    "status": "ok",
+    "window": {"start": "2026-06-12", "end": "2026-06-21"},
+    "per_day_left": 67
+  }
+]
 ```
 
 ### `gridlife.claude_payday(p_date date default null)`
@@ -323,16 +358,22 @@ SELECT gridlife.session_report(28);
 ## Write Functions
 
 ### `gridlife.log_spend(p_items jsonb, p_date date default null)`
-Logs one or more expenses. Uses `UserSettings.defaultSpendWallet` and category `"other"` (if active) when omitted, validates `category` against active `gridlife."Category"` slugs, and permits amount `0` for covered expenses.
+Logs one or more expenses. Uses `UserSettings.defaultSpendWallet` and category `"other"` (if active) when omitted, validates `category` against active `gridlife."Category"` slugs, and permits amount `0` for covered expenses:
+- Optional `"budget": "<name>"` on any item assigns `Transaction.budgetId` case-insensitively to an active budget (overriding category matching). If `"budget"` does not match an active budget, the name is returned in `"unmatched"` and the expense is still logged without an explicit budget.
+- When one or more active budgets are hit by the logged items, includes `"budgets": [{"name", "left", "status"}]` (omitted completely when no budget was hit).
 
 ```sql
-SELECT gridlife.log_spend('[{"amount": 15, "note": "Lunch", "category": "food"}, {"amount": 90, "note": "Running shoes", "wallet": "Checking", "exclude_flex": true}]'::jsonb);
+SELECT gridlife.log_spend('[{"amount": 15, "note": "Lunch", "category": "food"}, {"amount": 90, "note": "Train tickets", "category": "transport", "budget": "Weekend Coast Trip", "exclude_flex": true}]'::jsonb);
 ```
 ```json
 {
   "date": "2026-06-16",
   "logged": 2,
   "total": 105,
+  "budgets": [
+    {"name": "Food & Groceries", "left": 75, "status": "warning"},
+    {"name": "Weekend Coast Trip", "left": 312, "status": "ok"}
+  ],
   "flex": {
     "period": "monthly",
     "start": "2026-06-01",
@@ -386,7 +427,7 @@ SELECT gridlife.log_transfer(400, 'Checking', 'Savings', 'Monthly savings transf
 ### `gridlife.checkin(p jsonb, p_date date default null)`
 All-in-one evening check-in:
 - Accepts check-in field values either nested under `"fields": { "<key>": <value> }` or as top-level keys matching any active `CheckinField.key` (`duration` fields accept integer seconds or `"mm:ss"` / `"h:mm:ss"`). Unknown keys are reported in `unmatched.fields` without failing the rest of the payload.
-- Accepts `"no_spend": true|false`, `"floor_day": true|false`, `"notes"`, `"habits"` (unique case-insensitive prefix match, logging up to `targetCount`), `"done"` (unique open standalone task `id8` or title substring; ambiguous matches stay untouched and are listed in `unmatched.tasks`), and `"spend"` (delegated to `log_spend`).
+- Accepts `"no_spend": true|false`, `"floor_day": true|false`, `"notes"`, `"habits"` (unique case-insensitive prefix match, logging up to `targetCount`), `"done"` (unique open standalone task `id8` or title substring; ambiguous matches stay untouched and are listed in `unmatched.tasks`), and `"spend"` (delegated to `log_spend`, passing optional `"budget"` names through, surfacing `"budgets": [{"name", "left", "status"}]` only when an active budget was hit, and reporting unknown budget names under `unmatched.budgets`).
 
 ```sql
 SELECT gridlife.checkin('{"fields": {"mood": 4}, "run_km": 5, "run_seconds": "25:30", "no_spend": true, "habits": ["morn"], "done": ["groceries"]}'::jsonb);

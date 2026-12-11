@@ -73,6 +73,22 @@ Additional finance settings on `UserSettings`:
 
 ---
 
+### Layered Budgets (`/budgets`)
+
+In addition to the overall discretionary spending budget (`UserSettings.budgetTarget` / `flex`), you can create any number of narrower category or one-off budgets (`unique (userId, lower(name))` among non-archived budgets):
+- **`period`**:
+  - `"budget_period"` — uses the same window bounds as your overall `UserSettings.budgetPeriod` (`budget-period.utils.ts` ↔ `gridlife._budget_period_bounds`, falling back to calendar month if `budgetPeriod = "none"`).
+  - `"monthly"` — calendar month (`YYYY-MM-01` through month end).
+  - `"weekly"` — Monday–Sunday in `UserSettings.timezone`.
+  - `"once"` — fixed `startDate` through `endDate` (e.g. a trip or event); after `endDate`, the budget displays as **Ended** until soft-archived.
+- **`categories`** (`String[]`) & **`Transaction.budgetId`**:
+  - Non-adjustment `expense` transactions dated inside a budget's window count when `budgetId = budget.id` **or** `(budgetId IS NULL AND category = ANY(budget.categories))`.
+  - Picking an explicit `budgetId` (e.g. assigning a restaurant meal during travel to a one-off trip budget) overrides category matching without double counting.
+  - `Transaction.excludeFromFlex` excludes an expense only from the overall `flex` spending budget, not from category or explicit budgets.
+- **`status`** & **`archivedAt`**: Computed on read (`"ok"` `< 80%`, `"warning"` at `>= 80%`, `"over"` when `spent > amount`). Deleting a budget soft-archives it (`archivedAt`), and archived budgets can be restored anytime.
+
+---
+
 ### Transaction Categories & Income Sources (`/categories`)
 
 Each category belongs to the user (`unique (userId, slug)`):

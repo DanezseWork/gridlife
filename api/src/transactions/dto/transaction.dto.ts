@@ -58,6 +58,17 @@ export class CreateTransactionDto {
   @IsBoolean()
   isAdjustment?: boolean;
 
+  @ApiPropertyOptional({
+    description:
+      'Optional explicit budget ID (expense only; overrides category matching)',
+    example: 'budget-uuid',
+    nullable: true,
+  })
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsString()
+  budgetId?: string | null;
+
   @ApiPropertyOptional({ example: 'Coffee' })
   @IsOptional()
   @IsString()
@@ -125,6 +136,17 @@ export class UpdateTransactionDto {
   @IsOptional()
   @IsBoolean()
   isAdjustment?: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      'Explicit budget ID (expense only; null clears back to category match)',
+    example: 'budget-uuid',
+    nullable: true,
+  })
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsString()
+  budgetId?: string | null;
 
   @ApiPropertyOptional({ example: 'Updated note', nullable: true })
   @IsOptional()
