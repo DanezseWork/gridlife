@@ -4,6 +4,7 @@ import { ThrottlerModule } from '@nestjs/throttler';
 import { AreasModule } from './areas/areas.module';
 import { AuthModule } from './auth/auth.module';
 import { JwtAuthGuard } from './auth/jwt-auth.guard';
+import { BudgetsModule } from './budgets/budgets.module';
 import { CategoriesModule } from './categories/categories.module';
 import { CheckinsModule } from './checkins/checkins.module';
 import { LoggingInterceptor } from './common/interceptors/logging.interceptor';
@@ -40,6 +41,7 @@ import { WalletsModule } from './wallets/wallets.module';
     TasksModule,
     CheckinsModule,
     WalletsModule,
+    BudgetsModule,
     TransactionsModule,
     PlannedTransactionsModule,
     FinanceModule,

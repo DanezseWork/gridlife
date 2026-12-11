@@ -6,6 +6,14 @@ Core constraint across the project: **runs completely on free tiers** (Supabase 
 
 ---
 
+### D19. Budgets are computed limits layered under the flex budget, matched by category or explicit assignment (Dec 11, 2026)
+
+Lets the owner set as many category caps or one-off event/trip limits as needed without replacing the overall spending budget or introducing stored counters:
+- **Layered under `flex`, never stored**: `UserSettings.budgetTarget` (`flex`) stays the overall discretionary spending budget and is rendered first in Finance (computed identically in `GET /budgets` and `gridlife.claude_flex`, and surfaced on the Tasks check-in card once spending is logged). Each `Budget` (`budget_period | monthly | weekly | once`) derives `spent`, `left`, `pct`, `daysLeft`, `perDayLeft`, and `status` (`ok` / `warning` at `>= 80%` / `over`) on read from logged expenses.
+- **Explicit `budgetId` overrides category match without double counting**: non-adjustment expenses in a budget's window count when `Transaction.budgetId = budget.id OR (budgetId IS NULL AND category = ANY(budget.categories))`. Assigning a meal during travel to a one-off trip budget counts it toward the trip rather than everyday food, and explicitly picking a budget whose categories also match the expense still counts it once. `Transaction.excludeFromFlex` remains strictly `"not flex"` and does not exclude an expense from category or explicit budgets.
+- **Non-blocking inline warnings & soft-archive history**: expense forms preselect matching category budgets as automatic, offer active one-off budgets as optional chips, and display an inline warning underneath the amount input whenever saving would push a budget to `warning` or `over` (`POST /transactions` also returns `budgetImpact`). One-off (`once`) budgets remain visible as **Ended** after `endDate` until soft-archived (`archivedAt`), with restore supported and `ON DELETE SET NULL` on `Transaction.budgetId`.
+- **Token-compact SQL additions**: adds `gridlife.claude_budgets(p_date)` (`< 600` bytes, zero UUIDs, sorted by `pct DESC`), adds `budgets` to `claude_config`, and extends `log_spend` and `checkin` with optional case-insensitive `"budget"` item matching (`unmatched` fallback without failing the spend) and an additive `"budgets": [{name, left, status}]` summary omitted when no budget was hit — leaving `claude_today`, `claude_flex`, `claude_payday`, and `claude_study` outputs unchanged.
+
 ### D18. Income sources are categories; expected income is confirmed on arrival (Dec 10, 2026)
 
 Makes cash-flow origin, expected paydays, ledger corrections, and theoretical balance growth accurate without adding redundant tables:

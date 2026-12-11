@@ -3,8 +3,18 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { Plus } from "lucide-react";
+import { BudgetDetailSheet } from "@/components/budget-detail-sheet";
+import {
+  BudgetFormSheet,
+  type BudgetFormPayload,
+} from "@/components/budget-form-sheet";
+import { BudgetsSection } from "@/components/budgets-section";
 import { CashFlowCard } from "@/components/cash-flow-card";
 import { EditTransactionSheet } from "@/components/edit-transaction-sheet";
+import {
+  computeExpenseBudgetWarnings,
+  ExpenseBudgetPicker,
+} from "@/components/expense-budget-picker";
 import { HoloCard } from "@/components/holo-card";
 import { IncomeSourceChips } from "@/components/income-source-chips";
 import { NetworkChart } from "@/components/network-chart";
@@ -32,6 +42,8 @@ import {
   ApiError,
   apiPaths,
   peekCached,
+  type BudgetItem,
+  type BudgetsOverview,
   type Category,
   type FinanceSummary,
   type PlannedQueueItem,
@@ -157,6 +169,13 @@ export default function FinancePage() {
   const [categories, setCategories] = useState<Category[]>(
     () => peekCached<Category[]>(apiPaths.categories) ?? [],
   );
+  const [budgetsOverview, setBudgetsOverview] =
+    useState<BudgetsOverview | null>(
+      () =>
+        peekCached<BudgetsOverview>(apiPaths.allBudgets) ??
+        peekCached<BudgetsOverview>(apiPaths.budgets) ??
+        null,
+    );
   const [loading, setLoading] = useState(
     () => !hasCachedFinanceData(currentMonth),
   );
@@ -166,6 +185,9 @@ export default function FinancePage() {
   const [editingWallet, setEditingWallet] = useState<Wallet | null>(null);
   const [editingTransaction, setEditingTransaction] =
     useState<Transaction | null>(null);
+  const [budgetFormOpen, setBudgetFormOpen] = useState(false);
+  const [editingBudget, setEditingBudget] = useState<BudgetItem | null>(null);
+  const [viewingBudgetId, setViewingBudgetId] = useState<string | null>(null);
 
   const [txTiming, setTxTiming] = useState<"now" | "scheduled" | "recurring">(
     "now",
@@ -174,6 +196,7 @@ export default function FinancePage() {
     "expense",
   );
   const [category, setCategory] = useState<string>("other");
+  const [selectedBudgetId, setSelectedBudgetId] = useState<string | null>(null);
   const [autoPost, setAutoPost] = useState<boolean>(true);
   const [excludeFromFlex, setExcludeFromFlex] = useState(false);
   const [amount, setAmount] = useState("");
@@ -205,13 +228,19 @@ export default function FinancePage() {
       }
       setLoadError(null);
       try {
-        const [w, t, queue, summary, cats] = await Promise.all([
+        const [w, t, queue, summary, cats, bOverview] = await Promise.all([
           api.getWallets(),
           api.getTransactions(),
           api.getPlannedQueue(),
           api.getFinanceSummary(month).catch(() => null),
           api.getCategories().catch(() => [] as Category[]),
+          api.getBudgets(true).catch(() => null),
         ]);
+        // Also keep apiPaths.budgets cache warm for Tasks check-in card
+        if (bOverview) {
+          void api.getBudgets(false).catch(() => undefined);
+          setBudgetsOverview(bOverview);
+        }
         setWallets(w);
         setTransactions(t);
         setPlannedQueue(queue);
@@ -322,8 +351,9 @@ export default function FinancePage() {
       api.getPlannedQueue(),
       api.getFinanceSummary(month).catch(() => null),
       api.getCategories().catch(() => [] as Category[]),
+      api.getBudgets(true).catch(() => null),
     ])
-      .then(([w, t, queue, summary, cats]) => {
+      .then(([w, t, queue, summary, cats, bOverview]) => {
         if (cancelled) return;
         setWallets(w);
         setTransactions(t);
@@ -333,6 +363,10 @@ export default function FinancePage() {
         }
         if (cats.length > 0) {
           setCategories(cats);
+        }
+        if (bOverview) {
+          setBudgetsOverview(bOverview);
+          void api.getBudgets(false).catch(() => undefined);
         }
         setEditingWallet((current) =>
           current ? (w.find((wallet) => wallet.id === current.id) ?? null) : null,
@@ -375,6 +409,7 @@ export default function FinancePage() {
           amount: parseFloat(amount),
           date,
           category: effectiveCategory,
+          budgetId: txType === "expense" ? selectedBudgetId : undefined,
           excludeFromFlex: txType === "expense" ? excludeFromFlex : false,
           note: note || undefined,
           fromWalletId:
@@ -430,6 +465,7 @@ export default function FinancePage() {
       }
       setAmount("");
       setNote("");
+      setSelectedBudgetId(null);
       setExcludeFromFlex(false);
       setOverdraftConfirmOpen(false);
       setTxDialogOpen(false);
@@ -477,6 +513,7 @@ export default function FinancePage() {
       amount: number;
       date: string;
       category: string;
+      budgetId: string | null;
       excludeFromFlex: boolean;
       isAdjustment: boolean;
       note: string | null;
@@ -486,6 +523,28 @@ export default function FinancePage() {
   ) {
     await api.updateTransaction(txId, data);
     void api.getCheckin(data.date).catch(() => undefined);
+    await loadData({ silent: true });
+  }
+
+  async function handleSaveBudget(
+    payload: BudgetFormPayload,
+    budgetId?: string,
+  ) {
+    if (budgetId) {
+      await api.updateBudget(budgetId, payload);
+    } else {
+      await api.createBudget(payload);
+    }
+    await loadData({ silent: true });
+  }
+
+  async function handleArchiveBudget(budgetId: string) {
+    await api.archiveBudget(budgetId);
+    await loadData({ silent: true });
+  }
+
+  async function handleRestoreBudget(budgetId: string) {
+    await api.restoreBudget(budgetId);
     await loadData({ silent: true });
   }
 
@@ -570,6 +629,53 @@ export default function FinancePage() {
       (transferTargets.length === 0 || !effectiveToWalletId)
     );
 
+  const activeBudgets = useMemo(
+    () => (budgetsOverview?.budgets ?? []).filter((b) => !b.archivedAt),
+    [budgetsOverview],
+  );
+  const archivedBudgets = useMemo(
+    () => (budgetsOverview?.budgets ?? []).filter((b) => Boolean(b.archivedAt)),
+    [budgetsOverview],
+  );
+  const viewingBudget = useMemo(
+    () =>
+      viewingBudgetId
+        ? ((budgetsOverview?.budgets ?? []).find(
+            (b) => b.id === viewingBudgetId,
+          ) ?? null)
+        : null,
+    [budgetsOverview, viewingBudgetId],
+  );
+  const budgetCurrency = resolveCurrency(
+    budgetsOverview?.currency ?? financeSummary?.currency ?? wallets[0]?.currency,
+  );
+  const effectiveSelectedBudgetId = useMemo(
+    () =>
+      selectedBudgetId &&
+      activeBudgets.some((b) => b.id === selectedBudgetId)
+        ? selectedBudgetId
+        : null,
+    [activeBudgets, selectedBudgetId],
+  );
+  const newExpenseBudgetWarnings = useMemo(() => {
+    if (txTiming !== "now" || txType !== "expense") return [];
+    return computeExpenseBudgetWarnings({
+      budgets: activeBudgets,
+      amount: parsedAmount,
+      txDate: date,
+      category: effectiveCategory,
+      selectedBudgetId: effectiveSelectedBudgetId,
+    });
+  }, [
+    txTiming,
+    txType,
+    activeBudgets,
+    parsedAmount,
+    date,
+    effectiveCategory,
+    effectiveSelectedBudgetId,
+  ]);
+
   const predictionRefreshKey = `${plannedQueue.length}:${transactions.length}:${financeSummary?.balance ?? 0}:${financeSummary?.perMonth.net ?? 0}`;
 
   return (
@@ -631,6 +737,18 @@ export default function FinancePage() {
             <div className="mb-8 space-y-8">
               <NetworkTotals wallets={wallets} />
               <CashFlowCard summary={financeSummary} />
+              <BudgetsSection
+                currency={budgetCurrency}
+                flex={budgetsOverview?.flex ?? null}
+                budgets={activeBudgets}
+                archivedBudgets={archivedBudgets}
+                onNewBudget={() => {
+                  setEditingBudget(null);
+                  setBudgetFormOpen(true);
+                }}
+                onSelectBudget={(b) => setViewingBudgetId(b.id)}
+                onRestoreBudget={handleRestoreBudget}
+              />
               <NetworkChart wallets={wallets} transactions={transactions} />
               <NetworkPredictionChart
                 wallets={wallets}
@@ -750,12 +868,28 @@ export default function FinancePage() {
                 <Label>Amount ({txCurrency})</Label>
                 <Input
                   type="number"
+                  inputMode="decimal"
                   step="0.01"
                   min={minAmount === 0 ? "0" : "0.01"}
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
                   className="font-data min-h-11 sm:min-h-12"
                 />
+                {newExpenseBudgetWarnings.map((w) => (
+                  <p
+                    key={w.budgetId}
+                    className="font-data text-xs tabular-nums"
+                    style={{
+                      color:
+                        w.status === "over"
+                          ? "var(--color-expense)"
+                          : "var(--color-warning)",
+                    }}
+                  >
+                    {w.name}: {formatMoney(w.spentAfter, budgetCurrency)} of{" "}
+                    {formatMoney(w.amount, budgetCurrency)} after this
+                  </p>
+                ))}
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2">
@@ -849,6 +983,16 @@ export default function FinancePage() {
                       </div>
                     )}
                   </div>
+                  {txType === "expense" && (
+                    <ExpenseBudgetPicker
+                      budgets={activeBudgets}
+                      today={budgetsOverview?.today ?? today}
+                      txDate={date}
+                      category={effectiveCategory}
+                      selectedBudgetId={effectiveSelectedBudgetId}
+                      onChange={setSelectedBudgetId}
+                    />
+                  )}
                   <div className="space-y-2">
                     <Label>Note (optional)</Label>
                     <Input
@@ -1053,10 +1197,37 @@ export default function FinancePage() {
           transaction={editingTransaction}
           wallets={wallets}
           categories={categories}
+          budgets={activeBudgets}
+          budgetCurrency={budgetCurrency}
+          todayKey={budgetsOverview?.today ?? today}
           onClose={() => setEditingTransaction(null)}
           onCategoryCreated={handleCategoryCreated}
           onSave={handleUpdateTransaction}
           onDelete={handleDeleteTransaction}
+        />
+
+        <BudgetFormSheet
+          open={budgetFormOpen || editingBudget !== null}
+          budget={editingBudget}
+          currency={budgetCurrency}
+          categories={categories}
+          defaultColor={nextHabitColor(activeBudgets.length)}
+          onClose={() => {
+            setBudgetFormOpen(false);
+            setEditingBudget(null);
+          }}
+          onSave={handleSaveBudget}
+        />
+
+        <BudgetDetailSheet
+          budget={viewingBudget}
+          currency={budgetCurrency}
+          categories={categories}
+          onClose={() => setViewingBudgetId(null)}
+          onEdit={(b) => setEditingBudget(b)}
+          onArchive={handleArchiveBudget}
+          onRestore={handleRestoreBudget}
+          onSelectTransaction={setEditingTransaction}
         />
 
         <WalletDialog

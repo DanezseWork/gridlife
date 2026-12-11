@@ -278,11 +278,29 @@ export interface Wallet {
   balance: string;
 }
 
+export const BUDGET_ITEM_PERIODS = [
+  "budget_period",
+  "monthly",
+  "weekly",
+  "once",
+] as const;
+export type BudgetItemPeriod = (typeof BUDGET_ITEM_PERIODS)[number];
+export type BudgetStatus = "ok" | "warning" | "over";
+
+export interface BudgetImpactItem {
+  budgetId: string;
+  name: string;
+  spentAfter: number;
+  amount: number;
+  status: BudgetStatus;
+}
+
 export interface Transaction {
   id: string;
   userId: string;
   fromWalletId: string | null;
   toWalletId: string | null;
+  budgetId?: string | null;
   amount: string;
   type: "income" | "expense" | "transfer";
   category: string;
@@ -293,6 +311,7 @@ export interface Transaction {
   createdAt: string;
   fromWallet: { id: string; name: string; currency: string } | null;
   toWallet: { id: string; name: string; currency: string } | null;
+  budget?: { id: string; name: string; color: string; icon: string } | null;
   occurrence?: {
     id: string;
     plannedTransactionId: string;
@@ -303,6 +322,55 @@ export interface Transaction {
     dueDate: string;
     note: string | null;
   };
+  budgetImpact?: BudgetImpactItem[];
+}
+
+export interface FlexBudgetSummary {
+  period: Exclude<BudgetPeriod, "none">;
+  window: { start: string; end: string };
+  target: number | null;
+  spent: number;
+  left: number | null;
+  daysLeft: number;
+  perDayLeft: number | null;
+}
+
+export interface BudgetItem {
+  id: string;
+  userId: string;
+  name: string;
+  amount: number;
+  period: BudgetItemPeriod;
+  startDate: string | null;
+  endDate: string | null;
+  categories: string[];
+  color: string;
+  icon: string;
+  sortOrder: number;
+  archivedAt: string | null;
+  createdAt: string;
+  spent: number;
+  left: number;
+  pct: number;
+  window: { start: string; end: string };
+  daysLeft: number;
+  perDayLeft: number;
+  status: BudgetStatus;
+  ended: boolean;
+  recentTransactions: Transaction[];
+}
+
+export interface BudgetsOverview {
+  currency: string;
+  today: string;
+  flex: FlexBudgetSummary | null;
+  budgets: BudgetItem[];
+}
+
+export interface PaginatedBudgetTransactions {
+  window: { start: string; end: string };
+  items: Transaction[];
+  nextCursor: string | null;
 }
 
 export type PlannedKind = "scheduled" | "recurring";
@@ -833,6 +901,8 @@ export const apiPaths = {
     `/tasks/calendar?month=${encodeURIComponent(month)}`,
   checkin: (date: string) => `/checkins?date=${encodeURIComponent(date)}`,
   wallets: "/wallets",
+  budgets: "/budgets",
+  allBudgets: "/budgets?includeArchived=true",
   transactions: "/transactions",
   plannedQueue: "/planned-transactions/queue",
   financeSummary: (month: string) =>
@@ -1225,6 +1295,76 @@ export const api = {
   getFinanceSummary: (month: string) =>
     request<FinanceSummary>(apiPaths.financeSummary(month)),
 
+  getBudgets: (includeArchived = false) =>
+    request<BudgetsOverview>(
+      includeArchived ? apiPaths.allBudgets : apiPaths.budgets,
+    ),
+
+  getBudgetTransactions: (
+    budgetId: string,
+    cursor?: string | null,
+    limit = 20,
+  ) => {
+    const params = new URLSearchParams();
+    if (cursor) params.set("cursor", cursor);
+    if (limit) params.set("limit", String(limit));
+    const qs = params.toString();
+    return request<PaginatedBudgetTransactions>(
+      `/budgets/${budgetId}/transactions${qs ? `?${qs}` : ""}`,
+    );
+  },
+
+  createBudget: (data: {
+    name: string;
+    amount: number;
+    period: BudgetItemPeriod;
+    startDate?: string | null;
+    endDate?: string | null;
+    categories?: string[];
+    color?: string;
+    icon?: string;
+  }) =>
+    request<BudgetItem>("/budgets", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  updateBudget: (
+    budgetId: string,
+    data: {
+      name?: string;
+      amount?: number;
+      period?: BudgetItemPeriod;
+      startDate?: string | null;
+      endDate?: string | null;
+      categories?: string[];
+      color?: string;
+      icon?: string;
+      sortOrder?: number;
+      archived?: boolean;
+    },
+  ) =>
+    request<BudgetItem>(`/budgets/${budgetId}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
+
+  archiveBudget: (budgetId: string) =>
+    request<BudgetItem>(`/budgets/${budgetId}`, {
+      method: "DELETE",
+    }),
+
+  restoreBudget: (budgetId: string) =>
+    request<BudgetItem>(`/budgets/${budgetId}/restore`, {
+      method: "POST",
+    }),
+
+  reorderBudgets: (budgetIds: string[]) =>
+    request<BudgetsOverview>("/budgets/reorder", {
+      method: "POST",
+      body: JSON.stringify({ budgetIds }),
+    }),
+
   getTransactions: () => request<Transaction[]>(apiPaths.transactions),
 
   createTransaction: (data: {
@@ -1232,6 +1372,7 @@ export const api = {
     amount: number;
     date: string;
     category?: string;
+    budgetId?: string | null;
     excludeFromFlex?: boolean;
     isAdjustment?: boolean;
     note?: string;
@@ -1250,6 +1391,7 @@ export const api = {
       amount?: number;
       date?: string;
       category?: string;
+      budgetId?: string | null;
       excludeFromFlex?: boolean;
       isAdjustment?: boolean;
       note?: string | null;

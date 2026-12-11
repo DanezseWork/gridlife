@@ -1,3 +1,4 @@
+import { BudgetsService } from '../budgets/budgets.service';
 import { CategoriesService } from '../categories/categories.service';
 import { PlannedTransactionsService } from '../planned-transactions/planned-transactions.service';
 import { PrismaService } from '../prisma.service';
@@ -31,6 +32,7 @@ describe('TransactionsService (delete unlinks PlannedOccurrence)', () => {
       prisma,
       {} as PlannedTransactionsService,
       {} as CategoriesService,
+      {} as BudgetsService,
     );
 
     return { service, occDelete, occUpdate, txDelete };
