@@ -2,6 +2,10 @@
 
 import { useMemo, useState } from "react";
 import { Trash2 } from "lucide-react";
+import {
+  computeExpenseBudgetWarnings,
+  ExpenseBudgetPicker,
+} from "@/components/expense-budget-picker";
 import { IncomeSourceChips } from "@/components/income-source-chips";
 import { SelectPicker } from "@/components/select-picker";
 import { ToggleSwitch } from "@/components/toggle-switch";
@@ -14,9 +18,9 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import type { Category, Transaction, Wallet } from "@/lib/api";
+import type { BudgetItem, Category, Transaction, Wallet } from "@/lib/api";
 import { ApiError } from "@/lib/api";
-import { resolveCurrency } from "@/lib/currencies";
+import { formatMoney, resolveCurrency } from "@/lib/currencies";
 import { getTodayKey } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 
@@ -24,6 +28,9 @@ interface EditTransactionSheetProps {
   transaction: Transaction | null;
   wallets: Wallet[];
   categories: Category[];
+  budgets?: BudgetItem[];
+  budgetCurrency?: string;
+  todayKey?: string;
   onClose: () => void;
   onCategoryCreated: (created: Category) => void;
   onSave: (
@@ -33,6 +40,7 @@ interface EditTransactionSheetProps {
       amount: number;
       date: string;
       category: string;
+      budgetId: string | null;
       excludeFromFlex: boolean;
       isAdjustment: boolean;
       note: string | null;
@@ -47,6 +55,9 @@ function EditTransactionFormBody({
   tx,
   wallets,
   categories,
+  budgets,
+  budgetCurrency,
+  todayKey,
   onClose,
   onCategoryCreated,
   onSave,
@@ -55,6 +66,9 @@ function EditTransactionFormBody({
   tx: Transaction;
   wallets: Wallet[];
   categories: Category[];
+  budgets: BudgetItem[];
+  budgetCurrency: string;
+  todayKey: string;
   onClose: () => void;
   onCategoryCreated: (created: Category) => void;
   onSave: EditTransactionSheetProps["onSave"];
@@ -67,6 +81,9 @@ function EditTransactionFormBody({
   const [amount, setAmount] = useState(tx.amount);
   const [date, setDate] = useState(initialDate);
   const [category, setCategory] = useState(tx.category || "other");
+  const [selectedBudgetId, setSelectedBudgetId] = useState<string | null>(
+    tx.budgetId ?? null,
+  );
   const [note, setNote] = useState(tx.note ?? "");
   const [fromWalletId, setFromWalletId] = useState(
     tx.fromWalletId ?? wallets[0]?.id ?? "",
@@ -161,6 +178,28 @@ function EditTransactionFormBody({
   }, [type, categories, category, expenseCategoryOptions, tx.category, tx.type]);
 
   const parsedAmount = parseFloat(amount);
+  const resolvedBudgetCurrency = resolveCurrency(budgetCurrency);
+  const budgetWarnings = useMemo(() => {
+    if (type !== "expense") return [];
+    return computeExpenseBudgetWarnings({
+      budgets,
+      amount: parsedAmount,
+      txDate: date,
+      category: effectiveCategory,
+      selectedBudgetId,
+      isAdjustment,
+      existingTx: tx,
+    });
+  }, [
+    type,
+    budgets,
+    parsedAmount,
+    date,
+    effectiveCategory,
+    selectedBudgetId,
+    isAdjustment,
+    tx,
+  ]);
   const minAmount = type === "expense" ? 0 : 0.01;
   const isFutureDate = date > today;
   const canSave =
@@ -190,6 +229,7 @@ function EditTransactionFormBody({
         amount: parsedAmount,
         date,
         category: effectiveCategory,
+        budgetId: type === "expense" ? selectedBudgetId : null,
         excludeFromFlex: type === "expense" ? excludeFromFlex : false,
         isAdjustment,
         note: note.trim() || null,
@@ -261,12 +301,28 @@ function EditTransactionFormBody({
           <Input
             id="edit-tx-amount"
             type="number"
+            inputMode="decimal"
             step="0.01"
             min={minAmount === 0 ? "0" : "0.01"}
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
             className="font-data min-h-11"
           />
+          {budgetWarnings.map((w) => (
+            <p
+              key={w.budgetId}
+              className="font-data text-xs tabular-nums"
+              style={{
+                color:
+                  w.status === "over"
+                    ? "var(--color-expense)"
+                    : "var(--color-warning)",
+              }}
+            >
+              {w.name}: {formatMoney(w.spentAfter, resolvedBudgetCurrency)} of{" "}
+              {formatMoney(w.amount, resolvedBudgetCurrency)} after this
+            </p>
+          ))}
         </div>
 
         <div className="space-y-2">
@@ -332,14 +388,27 @@ function EditTransactionFormBody({
       )}
 
       {type === "expense" && (
-        <div className="space-y-2">
-          <Label>Category</Label>
-          <SelectPicker
-            value={effectiveCategory}
-            onChange={setCategory}
-            options={expenseCategoryOptions}
-          />
-        </div>
+        <>
+          <div className="space-y-2">
+            <Label>Category</Label>
+            <SelectPicker
+              value={effectiveCategory}
+              onChange={setCategory}
+              options={expenseCategoryOptions}
+            />
+          </div>
+
+          {!isAdjustment && (
+            <ExpenseBudgetPicker
+              budgets={budgets}
+              today={todayKey}
+              txDate={date}
+              category={effectiveCategory}
+              selectedBudgetId={selectedBudgetId}
+              onChange={setSelectedBudgetId}
+            />
+          )}
+        </>
       )}
 
       <div className="space-y-2">
@@ -469,11 +538,15 @@ export function EditTransactionSheet({
   transaction,
   wallets,
   categories,
+  budgets = [],
+  budgetCurrency = "USD",
+  todayKey,
   onClose,
   onCategoryCreated,
   onSave,
   onDelete,
 }: EditTransactionSheetProps) {
+  const resolvedToday = todayKey ?? getTodayKey();
   return (
     <Sheet
       open={transaction !== null}
@@ -490,10 +563,13 @@ export function EditTransactionSheet({
         </SheetHeader>
         {transaction && (
           <EditTransactionFormBody
-            key={`${transaction.id}:${transaction.amount}:${transaction.date}:${transaction.category}:${transaction.isAdjustment}:${transaction.excludeFromFlex}:${transaction.note ?? ""}:${transaction.fromWalletId ?? ""}:${transaction.toWalletId ?? ""}`}
+            key={`${transaction.id}:${transaction.amount}:${transaction.date}:${transaction.category}:${transaction.budgetId ?? ""}:${transaction.isAdjustment}:${transaction.excludeFromFlex}:${transaction.note ?? ""}:${transaction.fromWalletId ?? ""}:${transaction.toWalletId ?? ""}`}
             tx={transaction}
             wallets={wallets}
             categories={categories}
+            budgets={budgets}
+            budgetCurrency={budgetCurrency}
+            todayKey={resolvedToday}
             onClose={onClose}
             onCategoryCreated={onCategoryCreated}
             onSave={onSave}

@@ -15,6 +15,7 @@ import {
   apiPaths,
   peekCached,
   type Area,
+  type BudgetsOverview,
   type CheckinField,
   type DailyCheckinResponse,
   type Task,
@@ -72,6 +73,13 @@ export default function TasksPage() {
     () =>
       peekCached<User>(apiPaths.me)?.settings?.floorDayLabel ?? "Rest day",
   );
+  const [budgetsOverview, setBudgetsOverview] =
+    useState<BudgetsOverview | null>(
+      () =>
+        peekCached<BudgetsOverview>(apiPaths.budgets) ??
+        peekCached<BudgetsOverview>(apiPaths.allBudgets) ??
+        null,
+    );
   const [calendarDays, setCalendarDays] = useState<TaskCalendarDay[]>(
     () =>
       peekCached<TaskCalendarDay[]>(
@@ -183,6 +191,10 @@ export default function TasksPage() {
         }
       })
       .catch(() => undefined);
+    api
+      .getBudgets()
+      .then((overview) => setBudgetsOverview(overview))
+      .catch(() => undefined);
   }, []);
 
   useEffect(() => {
@@ -216,6 +228,10 @@ export default function TasksPage() {
   }) {
     const saved = await api.saveCheckin(selectedDate, payload);
     setCheckinData(saved);
+    void api
+      .getBudgets()
+      .then((overview) => setBudgetsOverview(overview))
+      .catch(() => undefined);
   }
 
   async function handleToggle(taskId: string) {
@@ -397,6 +413,8 @@ export default function TasksPage() {
           data={checkinData}
           fields={checkinFields}
           floorDayLabel={floorDayLabel}
+          flexBudget={budgetsOverview?.flex ?? null}
+          currency={budgetsOverview?.currency}
           editable={isCheckinEditable}
           onSave={handleSaveCheckin}
         />

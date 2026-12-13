@@ -41,7 +41,7 @@ For local setup see [`README.md`](../README.md), for self-hosting see [`SELF_HOS
     - `checkins` — per-user `CheckinField` definitions + `DailyCheckin` (`values` JSONB, `noSpend`, `floorDay`, `notes`, derived `spendingLogged` and `completedStudySessions`)
     - `habits` & `habit-logs` — schedules, multi-count logs, streaks, day skips
     - `tasks` — date-scoped tasks, subtasks, open-loop `status`/`kind`/`area`, overdue queue, month completion calendar
-    - `wallets`, `transactions`, `planned-transactions`, `finance` — multi-currency ledger, computed balances, balance adjustments (`isAdjustment`), editable/deletable transactions, auto-materializing (`autoPost = true`) and arrival-confirmed (`autoPost = false`) planned rules with `±7`-day income auto-linking, monthly cash-flow summary (`GET /finance/summary`), and everyday-spending balance projections
+    - `wallets`, `budgets`, `transactions`, `planned-transactions`, `finance` — multi-currency ledger, computed balances, layered category & one-off budgets (`GET /budgets` with `flex` parity to `gridlife.claude_flex`, `GET /budgets/:id/transactions` cursor pagination, `budgetId` explicit assignment, and `budgetImpact` pre-warn metadata), balance adjustments (`isAdjustment`), editable/deletable transactions, auto-materializing (`autoPost = true`) and arrival-confirmed (`autoPost = false`) planned rules with `±7`-day income auto-linking, monthly cash-flow summary (`GET /finance/summary`), and everyday-spending balance projections
     - `study` — plans, sequential phases, structured v1 sessions, resumable `StudySessionAttempt`s, `StudyMaterial` library, portable JSON Plan Packs, and server-side `ts-fsrs` flashcard scheduling
 - **`web/`** (Next.js 16 + React 19 + Tailwind CSS 4):
   - App Router layout where every authenticated screen under `web/app/(app)` is a client component talking directly to `NEXT_PUBLIC_API_URL`. Avoiding server actions, dynamic `[id]` server routes, and SSR data fetching keeps static export (`output: "export"`) viable for wrapping in Capacitor.
@@ -69,8 +69,9 @@ Three read paths intentionally write or aggregate on demand; keep them set-based
    - **Auto-link parity**: `PlannedTransactionsService.autoLinkExpectedIncome` and PostgreSQL `gridlife._auto_link_income` implement identical `±7`-day inclusive matching (earliest unreceived, unskipped occurrence ordered by `dueDate ASC, createdAt ASC, id ASC`) and must be updated together.
    - **Deleting linked transactions**: `DELETE /transactions/:id` removes unskipped `PlannedOccurrence` rows for `autoPost = false` rules (returning the occurrence to `expected`/`late`) while keeping the `PlannedOccurrence` row with `transactionId = null` for `autoPost = true` rules so `materializeDue` does not re-post a deliberately deleted bill.
    - `@@unique([plannedTransactionId, dueDate])` plus a per-user in-memory lock prevent duplicate postings.
-3. **Wallet balances are computed, never stored** (`wallets.service.ts`):
-   - Balances are aggregated via Prisma `groupBy` (`incoming` minus `outgoing` transactions). Opening balances, opening debt, and `POST /wallets/:id/adjust-balance` reconciliations are recorded as `Transaction` rows with `isAdjustment = true` so the ledger is always self-consistent while excluding adjustments from income/expense totals, cash flow, discretionary `flex`, and budgets.
+3. **Wallet balances and budgets are computed, never stored** (`wallets.service.ts`, `budgets.service.ts`):
+   - Wallet balances are aggregated via Prisma `groupBy` (`incoming` minus `outgoing` transactions). Opening balances, opening debt, and `POST /wallets/:id/adjust-balance` reconciliations are recorded as `Transaction` rows with `isAdjustment = true` so the ledger is always self-consistent while excluding adjustments from income/expense totals, cash flow, discretionary `flex`, and budgets.
+   - Budgets (`Budget`) layer narrower category or one-off limits underneath the overall discretionary `flex` budget (`UserSettings.budgetTarget`, computed identically in `budgets.utils.ts` and `gridlife.claude_flex`). For each active budget's current window (`budget_period`, calendar `monthly`, Monday–Sunday `weekly` in `UserSettings.timezone`, or `once` `startDate..endDate`), `spent` is derived on read from non-adjustment `expense` transactions where `budgetId = budget.id OR (budgetId IS NULL AND category = ANY(budget.categories))`. Explicit `budgetId` overrides category matching without double counting, while `excludeFromFlex` excludes an expense only from `flex` (not from category or explicit budgets).
 
 ---
 
@@ -92,7 +93,7 @@ Gridlife uses two complementary timezone mechanisms:
 To make tab switches feel instantaneous even when hosted across serverless cold starts:
 
 - **`web/lib/api.ts` response cache**: Successful `GET` responses are stored in an in-memory `Map` keyed by request path. Pages initialize React state via `peekCached(apiPaths.x)` (stale-while-revalidate), showing loading skeletons **only** when nothing is cached, and silently refreshing in the background. `clearResponseCache()` runs on logout.
-- **`DataPrefetch` (`web/components/data-prefetch.tsx`)**: Mounted inside `web/app/(app)/layout.tsx`; `800 ms` after launch it warms tasks, overdue tasks, today's check-in, check-in fields, categories, areas, task calendar, habits, wallets, transactions, planned queue, finance summary, and study overview.
+- **`DataPrefetch` (`web/components/data-prefetch.tsx`)**: Mounted inside `web/app/(app)/layout.tsx`; `800 ms` after launch it warms tasks, overdue tasks, today's check-in, check-in fields, categories, areas, task calendar, habits, wallets, budgets, transactions, planned queue, finance summary, and study overview.
 
 ---
 

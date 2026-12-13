@@ -38,6 +38,7 @@ export function DataPrefetch() {
       api.getTaskCalendar(monthKey(new Date())).catch(ignore);
       api.getHabits().catch(ignore);
       api.getWallets().catch(ignore);
+      api.getBudgets().catch(ignore);
       api.getTransactions().catch(ignore);
       api.getPlannedQueue().catch(ignore);
       api.getFinanceSummary(todayKey.slice(0, 7)).catch(ignore);

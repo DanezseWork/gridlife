@@ -25,6 +25,7 @@ model User {
   decks               Deck[]
   categories          Category[]
   areas               Area[]
+  budgets             Budget[]
   checkinFields       CheckinField[]
   settings            UserSettings?
 }
@@ -130,6 +131,8 @@ model Transaction {
   fromWallet      Wallet?            @relation("FromWallet", fields: [fromWalletId], references: [id])
   toWalletId      String?
   toWallet        Wallet?            @relation("ToWallet", fields: [toWalletId], references: [id])
+  budgetId        String?
+  budget          Budget?            @relation(fields: [budgetId], references: [id], onDelete: SetNull)
   amount          Decimal            @db.Decimal(12, 2)
   type            String
   category        String             @default("other")
@@ -139,6 +142,28 @@ model Transaction {
   date            DateTime           @db.Date
   createdAt       DateTime           @default(now())
   occurrence      PlannedOccurrence?
+
+  @@index([budgetId])
+}
+
+model Budget {
+  id           String        @id @default(uuid())
+  userId       String
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name         String
+  amount       Decimal       @db.Decimal(12, 2)
+  period       String
+  startDate    DateTime?     @db.Date
+  endDate      DateTime?     @db.Date
+  categories   String[]      @default([])
+  color        String        @default("#00ffff")
+  icon         String        @default("target")
+  sortOrder    Int           @default(0)
+  archivedAt   DateTime?
+  createdAt    DateTime      @default(now())
+  transactions Transaction[]
+
+  @@index([userId, archivedAt, sortOrder])
 }
 
 model PlannedTransaction {

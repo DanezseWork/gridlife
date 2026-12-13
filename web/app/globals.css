@@ -40,6 +40,7 @@
   --color-accent-surface: rgba(255, 255, 255, 0.1);
   --color-border: rgba(255, 255, 255, 0.12);
   --color-income: #34d399;
+  --color-warning: #fbbf24;
   --color-expense: #fb7185;
   --color-chart-1: #fafafa;
   --color-chart-2: #34d399;
@@ -61,6 +62,7 @@
   --color-accent-surface: rgba(0, 0, 0, 0.07);
   --color-border: rgba(0, 0, 0, 0.1);
   --color-income: #15803d;
+  --color-warning: #d97706;
   --color-expense: #dc2626;
   --color-chart-1: #111113;
   --color-chart-2: #059669;

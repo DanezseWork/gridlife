@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { BudgetsService } from '../budgets/budgets.service';
 import { CategoriesService } from '../categories/categories.service';
 import { isValidIsoDateKey } from '../common/budget-period.utils';
 import {
@@ -25,6 +26,7 @@ export class TransactionsService {
     private readonly prisma: PrismaService,
     private readonly plannedTransactionsService: PlannedTransactionsService,
     private readonly categoriesService: CategoriesService,
+    private readonly budgetsService: BudgetsService,
   ) {}
 
   async findAll(userId: string) {
@@ -71,6 +73,13 @@ export class TransactionsService {
     const date = parseDateKey(dto.date);
     const amount = new Prisma.Decimal(dto.amount);
     const isAdjustment = dto.isAdjustment ?? false;
+    const rawBudgetId = dto.budgetId?.trim() || null;
+
+    if (rawBudgetId && dto.type !== 'expense') {
+      throw new BadRequestException(
+        'budgetId is only allowed on expense transactions',
+      );
+    }
 
     if (dto.type === 'income') {
       if (!dto.toWalletId) {
@@ -128,6 +137,9 @@ export class TransactionsService {
         throw new BadRequestException('fromWalletId required for expense');
       }
       await this.ensureWalletOwnership(userId, dto.fromWalletId);
+      if (rawBudgetId) {
+        await this.budgetsService.validateActiveBudgetId(userId, rawBudgetId);
+      }
       const category = await this.categoriesService.resolveValidSlug(
         userId,
         dto.category,
@@ -141,6 +153,7 @@ export class TransactionsService {
           type: 'expense',
           amount,
           category,
+          budgetId: rawBudgetId,
           excludeFromFlex: dto.excludeFromFlex ?? false,
           isAdjustment,
           date,
@@ -150,7 +163,19 @@ export class TransactionsService {
         include: this.walletInclude,
       });
 
-      return { ...tx, amount: tx.amount.toString() };
+      const budgetImpact =
+        await this.budgetsService.computeBudgetImpactForExpense(userId, {
+          dateKey: dto.date,
+          category,
+          budgetId: tx.budgetId,
+          isAdjustment,
+        });
+
+      return {
+        ...tx,
+        amount: tx.amount.toString(),
+        budgetImpact,
+      };
     }
 
     if (dto.type === 'transfer') {
@@ -311,6 +336,33 @@ export class TransactionsService {
     const nextNote =
       dto.note !== undefined ? dto.note?.trim() || null : existing.note;
 
+    let nextBudgetId: string | null;
+    if (nextType !== 'expense') {
+      if (
+        dto.budgetId !== undefined &&
+        dto.budgetId !== null &&
+        dto.budgetId.trim() !== ''
+      ) {
+        throw new BadRequestException(
+          'budgetId is only allowed on expense transactions',
+        );
+      }
+      nextBudgetId = null;
+    } else if (dto.budgetId === undefined) {
+      nextBudgetId = existing.budgetId;
+    } else if (dto.budgetId === null || dto.budgetId.trim() === '') {
+      nextBudgetId = null;
+    } else {
+      const trimmedBudgetId = dto.budgetId.trim();
+      if (trimmedBudgetId !== existing.budgetId) {
+        await this.budgetsService.validateActiveBudgetId(
+          userId,
+          trimmedBudgetId,
+        );
+      }
+      nextBudgetId = trimmedBudgetId;
+    }
+
     const updated = await this.prisma.transaction.update({
       where: { id: txId },
       data: {
@@ -318,6 +370,7 @@ export class TransactionsService {
         amount: nextAmount,
         date: parseDateKey(nextDateKey),
         category: nextCategory,
+        budgetId: nextBudgetId,
         excludeFromFlex: nextExcludeFromFlex,
         isAdjustment: nextIsAdjustment,
         note: nextNote,
@@ -378,6 +431,7 @@ export class TransactionsService {
   private readonly walletInclude = {
     fromWallet: { select: { id: true, name: true, currency: true } },
     toWallet: { select: { id: true, name: true, currency: true } },
+    budget: { select: { id: true, name: true, color: true, icon: true } },
   } as const;
 
   private async ensureTransactionOwnership(userId: string, txId: string) {

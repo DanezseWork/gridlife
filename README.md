@@ -37,6 +37,7 @@ Screenshots live in [`docs/screenshots/`](docs/screenshots/README.md). To genera
 - Split-by-currency and live FX-converted combined network totals ([open.er-api.com](https://open.er-api.com) in the browser)
 - User-defined **Categories** (`expense | income | both`, `countsTowardBudget`, reorder, archive)
 - Configurable discretionary **Spending Budget Periods** (`monthly`, `semi_monthly`, `biweekly`, `weekly`, or `none`) with customizable period anchors, spending target, savings floor, `excludeFromFlex` overrides, and `0`-amount covered expense notes
+- **Layered Budgets** (`budget_period`, `monthly`, `weekly` Mon–Sun, or `once` date-bounded trips/events) computed on read underneath the overall spending budget, matched automatically by category or explicitly per expense (`budgetId`), with inline pre-save warnings
 - **Planned transactions** (one-off scheduled and recurring weekly/monthly/yearly rules) that auto-materialize on due dates and drive historical + projected balance charts
 
 ### Daily Check-in

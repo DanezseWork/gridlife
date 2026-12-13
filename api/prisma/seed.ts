@@ -209,6 +209,7 @@ async function deleteDemoUser(userId: string) {
   });
   await prisma.plannedTransaction.deleteMany({ where: { userId } });
   await prisma.transaction.deleteMany({ where: { userId } });
+  await prisma.budget.deleteMany({ where: { userId } });
   await prisma.wallet.deleteMany({ where: { userId } });
   await prisma.habitLog.deleteMany({
     where: { habit: { userId } },
@@ -635,6 +636,35 @@ async function main() {
 
   const [checking, savings, eurTravel] = user.wallets;
 
+  const [, tripBudget] = await Promise.all([
+    prisma.budget.create({
+      data: {
+        userId: user.id,
+        name: 'Food & Groceries',
+        amount: 450,
+        period: 'monthly',
+        categories: ['food', 'groceries'],
+        color: '#fb923c',
+        icon: 'utensils',
+        sortOrder: 0,
+      },
+    }),
+    prisma.budget.create({
+      data: {
+        userId: user.id,
+        name: 'Weekend Coast Trip',
+        amount: 600,
+        period: 'once',
+        startDate: parseDateKey(dateKey(addDays(today, -4))),
+        endDate: parseDateKey(dateKey(addDays(today, 5))),
+        categories: [],
+        color: '#60a5fa',
+        icon: 'plane',
+        sortOrder: 1,
+      },
+    }),
+  ]);
+
   const historicalTransactions = [
     {
       type: 'income',
@@ -798,6 +828,24 @@ async function main() {
       fromWalletId: checking.id,
     },
     {
+      type: 'expense',
+      category: 'transport',
+      budgetId: tripBudget.id,
+      amount: 140,
+      date: addDays(today, -2),
+      note: 'Coast train tickets',
+      fromWalletId: checking.id,
+    },
+    {
+      type: 'expense',
+      category: 'food',
+      budgetId: tripBudget.id,
+      amount: 58,
+      date: addDays(today, -1),
+      note: 'Harbor dinner',
+      fromWalletId: checking.id,
+    },
+    {
       type: 'transfer',
       amount: 250,
       date: addDays(today, -1),
@@ -813,9 +861,10 @@ async function main() {
         userId: user.id,
         type: tx.type,
         category: 'category' in tx ? tx.category : 'other',
+        budgetId: 'budgetId' in tx ? tx.budgetId : null,
         isAdjustment: 'isAdjustment' in tx ? tx.isAdjustment : false,
         amount: tx.amount,
-        date: tx.date,
+        date: parseDateKey(dateKey(tx.date)),
         note: tx.note,
         fromWalletId: 'fromWalletId' in tx ? tx.fromWalletId : null,
         toWalletId: 'toWalletId' in tx ? tx.toWalletId : null,
@@ -1122,7 +1171,8 @@ async function main() {
   );
   console.log('- 1 demo prep task with 4 subtasks (2 complete)');
   console.log('- 3 wallets (USD checking/savings + EUR travel)');
-  console.log('- 19 historical transactions');
+  console.log('- 2 budgets (monthly Food & Groceries + one-off Weekend Coast Trip)');
+  console.log('- 21 historical transactions');
   console.log('- 2 scheduled future transactions');
   console.log('- 5 recurring plans (weekly, monthly, yearly)');
 }
