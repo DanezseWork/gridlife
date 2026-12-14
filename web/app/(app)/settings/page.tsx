@@ -24,10 +24,18 @@ import {
   Archive,
   ArchiveRestore,
   Check,
+  ChevronLeft,
+  ClipboardList,
+  FolderKanban,
+  GraduationCap,
   GripVertical,
   LogOut,
+  Palette,
   Pencil,
   Plus,
+  Tags,
+  User as UserIcon,
+  Wallet as WalletIcon,
   X,
 } from "lucide-react";
 import {
@@ -45,6 +53,7 @@ import { ToggleSwitch } from "@/components/toggle-switch";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ListRow } from "@/components/ui/list-row";
 import {
   api,
   apiPaths,
@@ -61,13 +70,53 @@ import {
   type Wallet,
 } from "@/lib/api";
 import { clearToken } from "@/lib/auth";
-import { resolveCurrency, type CurrencyCode } from "@/lib/currencies";
+import { formatMoney, resolveCurrency, type CurrencyCode } from "@/lib/currencies";
 import { HABIT_COLORS, nextHabitColor } from "@/lib/habit-colors";
 import {
   settingsColorsForMode,
   useThemeStore,
   type ThemeMode,
 } from "@/store/theme";
+import { showToast } from "@/store/toast";
+
+type SettingsSection =
+  | "appearance"
+  | "money"
+  | "categories"
+  | "areas"
+  | "checkin"
+  | "study"
+  | "account";
+
+const SECTION_TITLES: Record<SettingsSection, string> = {
+  appearance: "Appearance",
+  money: "Money",
+  categories: "Income sources & categories",
+  areas: "Task areas",
+  checkin: "Check-in fields",
+  study: "Study",
+  account: "Account",
+};
+
+const BUDGET_PERIOD_LABELS: Record<string, string> = {
+  monthly: "Monthly",
+  semi_monthly: "Semi-monthly",
+  biweekly: "Biweekly",
+  weekly: "Weekly",
+  none: "No spending budget",
+};
+
+function isSettingsSection(value: string | null): value is SettingsSection {
+  return (
+    value === "appearance" ||
+    value === "money" ||
+    value === "categories" ||
+    value === "areas" ||
+    value === "checkin" ||
+    value === "study" ||
+    value === "account"
+  );
+}
 
 function settingsSignature(settings: UserSettings | null): string {
   if (!settings) return "empty";
@@ -117,7 +166,7 @@ function SortableRowShell({
   );
 }
 
-function BudgetSettingsCard({
+function MoneySettingsCard({
   settings,
   wallets,
   onSaved,
@@ -143,16 +192,7 @@ function BudgetSettingsCard({
   const [savingsFloor, setSavingsFloor] = useState(
     settings?.savingsFloor ?? "",
   );
-  const [floorDayLabel, setFloorDayLabel] = useState(
-    settings?.floorDayLabel ?? "Rest day",
-  );
-  const [studySessions, setStudySessions] = useState(
-    settings?.studySessionsPerWeek != null
-      ? String(settings.studySessionsPerWeek)
-      : "",
-  );
   const [saving, setSaving] = useState(false);
-  const [savedFlash, setSavedFlash] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const walletNames = Array.from(
@@ -162,7 +202,7 @@ function BudgetSettingsCard({
     ]),
   );
 
-  async function handleSaveBudget(e: React.FormEvent) {
+  async function handleSaveMoney(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
 
@@ -186,15 +226,6 @@ function BudgetSettingsCard({
       return;
     }
 
-    const studyVal = studySessions.trim() ? Number(studySessions.trim()) : null;
-    if (
-      studyVal !== null &&
-      (!Number.isInteger(studyVal) || studyVal < 0 || studyVal > 50)
-    ) {
-      setError("Study sessions per week must be a whole number (0–50).");
-      return;
-    }
-
     setSaving(true);
     try {
       const updated = await api.updateSettings({
@@ -203,14 +234,11 @@ function BudgetSettingsCard({
         budgetPeriod: resolvedBudget.budgetPeriod,
         periodAnchors: resolvedBudget.periodAnchors,
         budgetTarget: resolvedBudget.budgetTarget,
-        floorDayLabel: floorDayLabel.trim() || "Rest day",
         defaultSpendWallet: defaultSpendWallet.trim() || null,
         savingsFloor: floorVal,
-        studySessionsPerWeek: studyVal,
       });
       onSaved(updated);
-      setSavedFlash(true);
-      window.setTimeout(() => setSavedFlash(false), 1800);
+      showToast({ message: "Money settings saved", tone: "success" });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save settings");
     } finally {
@@ -220,16 +248,7 @@ function BudgetSettingsCard({
 
   return (
     <HoloCard>
-      <form onSubmit={handleSaveBudget} className="space-y-4">
-        <div>
-          <h2 className="text-base font-semibold tracking-tight">
-            Spending budget & locale
-          </h2>
-          <p className="mt-0.5 text-xs opacity-55">
-            Spending budget for this period, anchors, currency, and timezone.
-          </p>
-        </div>
-
+      <form onSubmit={handleSaveMoney} className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
             <Label>Default currency</Label>
@@ -246,7 +265,7 @@ function BudgetSettingsCard({
                     Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
                   )
                 }
-                className="text-[11px] font-medium opacity-60 hover:opacity-100"
+                className="min-h-8 px-1 text-xs font-medium opacity-70 hover:opacity-100"
               >
                 Use device
               </button>
@@ -300,32 +319,6 @@ function BudgetSettingsCard({
               className="font-data min-h-11"
             />
           </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="settings-floor-label">Rest / floor-day label</Label>
-            <Input
-              id="settings-floor-label"
-              value={floorDayLabel}
-              onChange={(e) => setFloorDayLabel(e.target.value)}
-              placeholder="Rest day"
-              className="min-h-11"
-            />
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="settings-study-sessions">Study sessions / week</Label>
-            <Input
-              id="settings-study-sessions"
-              type="number"
-              inputMode="numeric"
-              min="0"
-              max="50"
-              value={studySessions}
-              onChange={(e) => setStudySessions(e.target.value)}
-              placeholder="Not set"
-              className="font-data min-h-11"
-            />
-          </div>
         </div>
 
         {error && (
@@ -338,9 +331,162 @@ function BudgetSettingsCard({
           type="submit"
           variant="accent"
           disabled={saving}
-          className="w-full min-h-11"
+          className="min-h-11 w-full"
         >
-          {saving ? "Saving…" : savedFlash ? "Saved" : "Save budget settings"}
+          {saving ? "Saving…" : "Save money settings"}
+        </Button>
+      </form>
+    </HoloCard>
+  );
+}
+
+function FloorDayLabelCard({
+  settings,
+  onSaved,
+}: {
+  settings: UserSettings | null;
+  onSaved: (next: UserSettings) => void;
+}) {
+  const [floorDayLabel, setFloorDayLabel] = useState(
+    settings?.floorDayLabel ?? "Rest day",
+  );
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleSave(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    try {
+      const updated = await api.updateSettings({
+        floorDayLabel: floorDayLabel.trim() || "Rest day",
+      });
+      onSaved(updated);
+      showToast({ message: "Check-in label saved", tone: "success" });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save label");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <HoloCard>
+      <form onSubmit={handleSave} className="space-y-3">
+        <div>
+          <h2 className="text-sm font-semibold sm:text-base">
+            Rest / floor-day toggle label
+          </h2>
+          <p className="mt-0.5 text-xs opacity-60">
+            Protects your study streak on rest, travel, or sick days.
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <Input
+            id="settings-floor-label"
+            aria-label="Rest / floor-day label"
+            value={floorDayLabel}
+            onChange={(e) => setFloorDayLabel(e.target.value)}
+            placeholder="Rest day"
+            className="min-h-11 flex-1"
+          />
+          <Button
+            type="submit"
+            variant="accent"
+            disabled={saving}
+            className="min-h-11 shrink-0 px-4"
+          >
+            {saving ? "Saving…" : "Save"}
+          </Button>
+        </div>
+        {error && (
+          <p className="text-xs" style={{ color: "var(--color-expense)" }}>
+            {error}
+          </p>
+        )}
+      </form>
+    </HoloCard>
+  );
+}
+
+function StudySettingsCard({
+  settings,
+  onSaved,
+}: {
+  settings: UserSettings | null;
+  onSaved: (next: UserSettings) => void;
+}) {
+  const [studySessions, setStudySessions] = useState(
+    settings?.studySessionsPerWeek != null
+      ? String(settings.studySessionsPerWeek)
+      : "",
+  );
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleSave(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+
+    const studyVal = studySessions.trim() ? Number(studySessions.trim()) : null;
+    if (
+      studyVal !== null &&
+      (!Number.isInteger(studyVal) || studyVal < 0 || studyVal > 50)
+    ) {
+      setError("Study sessions per week must be a whole number (0–50).");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const updated = await api.updateSettings({
+        studySessionsPerWeek: studyVal,
+      });
+      onSaved(updated);
+      showToast({ message: "Study settings saved", tone: "success" });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save settings");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <HoloCard>
+      <form onSubmit={handleSave} className="space-y-4">
+        <div className="space-y-2">
+          <Label htmlFor="settings-study-sessions">
+            Weekly study sessions goal
+          </Label>
+          <Input
+            id="settings-study-sessions"
+            type="number"
+            inputMode="numeric"
+            min="0"
+            max="50"
+            value={studySessions}
+            onChange={(e) => setStudySessions(e.target.value)}
+            placeholder="Not set (0–50)"
+            className="font-data min-h-11"
+          />
+          <p className="text-xs opacity-60">
+            Used for 14-day review comparisons across your study plans.
+          </p>
+        </div>
+
+        {error && (
+          <p className="text-xs" style={{ color: "var(--color-expense)" }}>
+            {error}
+          </p>
+        )}
+
+        <Button
+          type="submit"
+          variant="accent"
+          disabled={saving}
+          className="min-h-11 w-full"
+        >
+          {saving ? "Saving…" : "Save study settings"}
         </Button>
       </form>
     </HoloCard>
@@ -428,6 +574,7 @@ function CategoriesEditorCard({
       });
       setNewName("");
       await refresh();
+      showToast({ message: "Category added", tone: "success" });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to add category");
     } finally {
@@ -447,6 +594,7 @@ function CategoriesEditorCard({
       });
       setEditingId(null);
       await refresh();
+      showToast({ message: "Category saved", tone: "success" });
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Failed to update category",
@@ -462,6 +610,9 @@ function CategoriesEditorCard({
     try {
       await api.updateCategory(cat.id, { archived: !cat.archivedAt });
       await refresh();
+      showToast({
+        message: cat.archivedAt ? "Category restored" : "Category archived",
+      });
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Failed to archive category",
@@ -477,14 +628,14 @@ function CategoriesEditorCard({
         {list.map((cat) => (
           <SortableRowShell key={cat.id} id={cat.id}>
             {({ attributes, listeners }) => (
-              <div className="rounded-xl border border-[var(--color-border)] p-2.5">
+              <div className="rounded-xl border border-[var(--color-border)] p-2">
                 {editingId === cat.id ? (
-                  <div className="space-y-2.5">
+                  <div className="space-y-2.5 p-1">
                     <div className="grid gap-2 sm:grid-cols-2">
                       <Input
                         value={editName}
                         onChange={(e) => setEditName(e.target.value)}
-                        className="min-h-9 text-xs sm:text-sm"
+                        className="min-h-11 text-sm"
                       />
                       <SelectPicker
                         value={editKind}
@@ -508,23 +659,24 @@ function CategoriesEditorCard({
                         />
                       </div>
                     )}
-                    <div className="flex justify-end gap-1.5">
+                    <div className="flex justify-end gap-2">
                       <Button
                         type="button"
                         variant="outline"
+                        aria-label="Cancel editing"
                         onClick={() => setEditingId(null)}
-                        className="h-8 px-2.5 text-xs"
+                        className="min-h-11 px-3 text-xs"
                       >
-                        <X className="h-3.5 w-3.5" />
+                        <X className="h-4 w-4" />
                       </Button>
                       <Button
                         type="button"
                         variant="accent"
                         disabled={busy}
                         onClick={() => void handleSaveEdit(cat.id)}
-                        className="h-8 px-3 text-xs"
+                        className="min-h-11 px-4 text-xs"
                       >
-                        <Check className="mr-1 h-3.5 w-3.5" />
+                        <Check className="mr-1 h-4 w-4" />
                         Save
                       </Button>
                     </div>
@@ -535,7 +687,7 @@ function CategoriesEditorCard({
                       <button
                         type="button"
                         aria-label={`Reorder ${cat.name}`}
-                        className="touch-none rounded p-1 opacity-45 hover:opacity-100"
+                        className="flex h-11 w-8 shrink-0 touch-none items-center justify-center rounded-lg opacity-45 hover:opacity-100"
                         {...attributes}
                         {...listeners}
                       >
@@ -546,10 +698,10 @@ function CategoriesEditorCard({
                         style={{ background: cat.color }}
                       />
                       <div className="min-w-0">
-                        <p className="truncate text-xs font-medium sm:text-sm">
+                        <p className="text-sm font-medium break-words">
                           {cat.name}
                         </p>
-                        <p className="font-mono text-[10px] opacity-50">
+                        <p className="font-mono text-[11px] opacity-60">
                           {cat.slug} · {cat.kind}
                           {cat.kind !== "income" && !cat.countsTowardBudget
                             ? " · excluded from budget"
@@ -558,7 +710,7 @@ function CategoriesEditorCard({
                       </div>
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-1">
+                    <div className="flex shrink-0 items-center">
                       <button
                         type="button"
                         aria-label={`Edit ${cat.name}`}
@@ -568,18 +720,18 @@ function CategoriesEditorCard({
                           setEditKind(cat.kind);
                           setEditCountsBudget(cat.countsTowardBudget);
                         }}
-                        className="rounded-md p-1.5 opacity-60 hover:opacity-100"
+                        className="flex h-11 w-11 items-center justify-center rounded-xl opacity-65 hover:opacity-100"
                       >
-                        <Pencil className="h-3.5 w-3.5" />
+                        <Pencil className="h-4 w-4" />
                       </button>
                       <button
                         type="button"
                         aria-label={`Archive ${cat.name}`}
                         disabled={busy || activeList.length <= 1}
                         onClick={() => void handleToggleArchive(cat)}
-                        className="rounded-md p-1.5 opacity-60 hover:opacity-100 disabled:opacity-25"
+                        className="flex h-11 w-11 items-center justify-center rounded-xl opacity-65 hover:opacity-100 disabled:opacity-25"
                       >
-                        <Archive className="h-3.5 w-3.5" />
+                        <Archive className="h-4 w-4" />
                       </button>
                     </div>
                   </div>
@@ -597,7 +749,7 @@ function CategoriesEditorCard({
       <div className="flex items-center justify-between gap-2">
         <div>
           <h2 className="text-base font-semibold tracking-tight">Categories</h2>
-          <p className="mt-0.5 text-xs opacity-55">
+          <p className="mt-0.5 text-xs opacity-60">
             Drag to reorder. Archiving hides a category while keeping past
             transactions valid.
           </p>
@@ -606,7 +758,7 @@ function CategoriesEditorCard({
           <button
             type="button"
             onClick={() => setShowArchived((v) => !v)}
-            className="shrink-0 text-xs font-medium opacity-65 hover:opacity-100"
+            className="min-h-11 shrink-0 px-2 text-xs font-medium opacity-70 hover:opacity-100"
           >
             {showArchived
               ? "Hide archived"
@@ -633,13 +785,13 @@ function CategoriesEditorCard({
           <h3 className="text-sm font-semibold tracking-tight">
             Income sources
           </h3>
-          <p className="mt-0.5 text-xs opacity-55">
+          <p className="mt-0.5 text-xs opacity-60">
             Shown as source chips when logging or expecting income.
           </p>
         </div>
 
         {incomeCategories.length === 0 ? (
-          <p className="text-xs opacity-55">No dedicated income sources yet.</p>
+          <p className="text-xs opacity-60">No dedicated income sources yet.</p>
         ) : (
           <DndContext
             sensors={sensors}
@@ -661,7 +813,7 @@ function CategoriesEditorCard({
           {archivedList.map((cat) => (
             <li
               key={cat.id}
-              className="flex items-center justify-between gap-2 rounded-xl border border-[var(--color-border)] px-3 py-2 text-xs opacity-65"
+              className="flex items-center justify-between gap-2 rounded-xl border border-[var(--color-border)] px-3 py-1.5 text-xs opacity-75"
             >
               <span>
                 {cat.name}{" "}
@@ -670,7 +822,7 @@ function CategoriesEditorCard({
               <button
                 type="button"
                 onClick={() => void handleToggleArchive(cat)}
-                className="inline-flex items-center gap-1 font-medium hover:opacity-100"
+                className="inline-flex min-h-11 items-center gap-1 px-2 font-medium hover:opacity-100"
               >
                 <ArchiveRestore className="h-3.5 w-3.5" />
                 Restore
@@ -689,7 +841,7 @@ function CategoriesEditorCard({
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
             placeholder="New category name"
-            className="min-h-10 text-xs sm:text-sm"
+            className="min-h-11 text-sm"
           />
           <SelectPicker
             value={newKind}
@@ -715,9 +867,9 @@ function CategoriesEditorCard({
           type="submit"
           variant="outline"
           disabled={busy || !newName.trim()}
-          className="w-full min-h-10 gap-1.5 text-xs"
+          className="min-h-11 w-full gap-1.5 text-xs sm:text-sm"
         >
-          <Plus className="h-3.5 w-3.5" />
+          <Plus className="h-4 w-4" />
           Add category
         </Button>
       </form>
@@ -793,6 +945,7 @@ function AreasEditorCard({
       });
       setNewName("");
       await refresh();
+      showToast({ message: "Task area added", tone: "success" });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to add area");
     } finally {
@@ -811,6 +964,7 @@ function AreasEditorCard({
       });
       setEditingId(null);
       await refresh();
+      showToast({ message: "Task area saved", tone: "success" });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to update area");
     } finally {
@@ -824,6 +978,9 @@ function AreasEditorCard({
     try {
       await api.updateArea(area.id, { archived: !area.archivedAt });
       await refresh();
+      showToast({
+        message: area.archivedAt ? "Task area restored" : "Task area archived",
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to archive area");
     } finally {
@@ -836,7 +993,7 @@ function AreasEditorCard({
       <div className="flex items-center justify-between gap-2">
         <div>
           <h2 className="text-base font-semibold tracking-tight">Task areas</h2>
-          <p className="mt-0.5 text-xs opacity-55">
+          <p className="mt-0.5 text-xs opacity-60">
             Life and project buckets available when creating or editing tasks.
           </p>
         </div>
@@ -844,7 +1001,7 @@ function AreasEditorCard({
           <button
             type="button"
             onClick={() => setShowArchived((v) => !v)}
-            className="shrink-0 text-xs font-medium opacity-65 hover:opacity-100"
+            className="min-h-11 shrink-0 px-2 text-xs font-medium opacity-70 hover:opacity-100"
           >
             {showArchived
               ? "Hide archived"
@@ -866,22 +1023,22 @@ function AreasEditorCard({
             {activeList.map((area) => (
               <SortableRowShell key={area.id} id={area.id}>
                 {({ attributes, listeners }) => (
-                  <div className="rounded-xl border border-[var(--color-border)] p-2.5">
+                  <div className="rounded-xl border border-[var(--color-border)] p-2">
                     {editingId === area.id ? (
-                      <div className="space-y-2.5">
+                      <div className="space-y-2.5 p-1">
                         <Input
                           value={editName}
                           onChange={(e) => setEditName(e.target.value)}
-                          className="min-h-9 text-xs sm:text-sm"
+                          className="min-h-11 text-sm"
                         />
-                        <div className="flex flex-wrap gap-1.5">
+                        <div className="flex flex-wrap gap-2">
                           {HABIT_COLORS.slice(0, 12).map((c) => (
                             <button
                               key={c}
                               type="button"
                               aria-label={`Color ${c}`}
                               onClick={() => setEditColor(c)}
-                              className="h-5 w-5 rounded-full border"
+                              className="h-7 w-7 rounded-full border"
                               style={{
                                 background: c,
                                 borderColor:
@@ -892,23 +1049,24 @@ function AreasEditorCard({
                             />
                           ))}
                         </div>
-                        <div className="flex justify-end gap-1.5">
+                        <div className="flex justify-end gap-2">
                           <Button
                             type="button"
                             variant="outline"
+                            aria-label="Cancel editing"
                             onClick={() => setEditingId(null)}
-                            className="h-8 px-2.5 text-xs"
+                            className="min-h-11 px-3 text-xs"
                           >
-                            <X className="h-3.5 w-3.5" />
+                            <X className="h-4 w-4" />
                           </Button>
                           <Button
                             type="button"
                             variant="accent"
                             disabled={busy}
                             onClick={() => void handleSaveEdit(area.id)}
-                            className="h-8 px-3 text-xs"
+                            className="min-h-11 px-4 text-xs"
                           >
-                            <Check className="mr-1 h-3.5 w-3.5" />
+                            <Check className="mr-1 h-4 w-4" />
                             Save
                           </Button>
                         </div>
@@ -919,7 +1077,7 @@ function AreasEditorCard({
                           <button
                             type="button"
                             aria-label={`Reorder ${area.name}`}
-                            className="touch-none rounded p-1 opacity-45 hover:opacity-100"
+                            className="flex h-11 w-8 shrink-0 touch-none items-center justify-center rounded-lg opacity-45 hover:opacity-100"
                             {...attributes}
                             {...listeners}
                           >
@@ -930,16 +1088,16 @@ function AreasEditorCard({
                             style={{ background: area.color }}
                           />
                           <div className="min-w-0">
-                            <p className="truncate text-xs font-medium sm:text-sm">
+                            <p className="text-sm font-medium break-words">
                               {area.name}
                             </p>
-                            <p className="font-mono text-[10px] opacity-50">
+                            <p className="font-mono text-[11px] opacity-60">
                               {area.slug}
                             </p>
                           </div>
                         </div>
 
-                        <div className="flex shrink-0 items-center gap-1">
+                        <div className="flex shrink-0 items-center">
                           <button
                             type="button"
                             aria-label={`Edit ${area.name}`}
@@ -948,18 +1106,18 @@ function AreasEditorCard({
                               setEditName(area.name);
                               setEditColor(area.color);
                             }}
-                            className="rounded-md p-1.5 opacity-60 hover:opacity-100"
+                            className="flex h-11 w-11 items-center justify-center rounded-xl opacity-65 hover:opacity-100"
                           >
-                            <Pencil className="h-3.5 w-3.5" />
+                            <Pencil className="h-4 w-4" />
                           </button>
                           <button
                             type="button"
                             aria-label={`Archive ${area.name}`}
                             disabled={busy}
                             onClick={() => void handleToggleArchive(area)}
-                            className="rounded-md p-1.5 opacity-60 hover:opacity-100"
+                            className="flex h-11 w-11 items-center justify-center rounded-xl opacity-65 hover:opacity-100"
                           >
-                            <Archive className="h-3.5 w-3.5" />
+                            <Archive className="h-4 w-4" />
                           </button>
                         </div>
                       </div>
@@ -977,7 +1135,7 @@ function AreasEditorCard({
           {archivedList.map((area) => (
             <li
               key={area.id}
-              className="flex items-center justify-between gap-2 rounded-xl border border-[var(--color-border)] px-3 py-2 text-xs opacity-65"
+              className="flex items-center justify-between gap-2 rounded-xl border border-[var(--color-border)] px-3 py-1.5 text-xs opacity-75"
             >
               <span>
                 {area.name}{" "}
@@ -986,7 +1144,7 @@ function AreasEditorCard({
               <button
                 type="button"
                 onClick={() => void handleToggleArchive(area)}
-                className="inline-flex items-center gap-1 font-medium hover:opacity-100"
+                className="inline-flex min-h-11 items-center gap-1 px-2 font-medium hover:opacity-100"
               >
                 <ArchiveRestore className="h-3.5 w-3.5" />
                 Restore
@@ -1004,15 +1162,15 @@ function AreasEditorCard({
           value={newName}
           onChange={(e) => setNewName(e.target.value)}
           placeholder="New task area name"
-          className="min-h-10 flex-1 text-xs sm:text-sm"
+          className="min-h-11 flex-1 text-sm"
         />
         <Button
           type="submit"
           variant="outline"
           disabled={busy || !newName.trim()}
-          className="min-h-10 gap-1 text-xs"
+          className="min-h-11 gap-1 px-4 text-xs sm:text-sm"
         >
-          <Plus className="h-3.5 w-3.5" />
+          <Plus className="h-4 w-4" />
           Add
         </Button>
       </form>
@@ -1106,6 +1264,7 @@ function CheckinFieldsEditorCard({
       setNewMax("");
       setNewGroup("");
       await refresh();
+      showToast({ message: "Check-in field added", tone: "success" });
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Failed to add check-in field",
@@ -1129,6 +1288,7 @@ function CheckinFieldsEditorCard({
       });
       setEditingId(null);
       await refresh();
+      showToast({ message: "Check-in field saved", tone: "success" });
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Failed to update check-in field",
@@ -1144,6 +1304,11 @@ function CheckinFieldsEditorCard({
     try {
       await api.updateCheckinField(field.id, { archived: !field.archivedAt });
       await refresh();
+      showToast({
+        message: field.archivedAt
+          ? "Check-in field restored"
+          : "Check-in field archived",
+      });
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Failed to archive check-in field",
@@ -1160,7 +1325,7 @@ function CheckinFieldsEditorCard({
           <h2 className="text-base font-semibold tracking-tight">
             Daily check-in fields
           </h2>
-          <p className="mt-0.5 text-xs opacity-55">
+          <p className="mt-0.5 text-xs opacity-60">
             Pair a distance field (km/mi) and a duration field under the same
             group name to show pace automatically.
           </p>
@@ -1169,7 +1334,7 @@ function CheckinFieldsEditorCard({
           <button
             type="button"
             onClick={() => setShowArchived((v) => !v)}
-            className="shrink-0 text-xs font-medium opacity-65 hover:opacity-100"
+            className="min-h-11 shrink-0 px-2 text-xs font-medium opacity-70 hover:opacity-100"
           >
             {showArchived
               ? "Hide archived"
@@ -1192,62 +1357,65 @@ function CheckinFieldsEditorCard({
               {activeList.map((field) => (
                 <SortableRowShell key={field.id} id={field.id}>
                   {({ attributes, listeners }) => (
-                    <div className="rounded-xl border border-[var(--color-border)] p-2.5">
+                    <div className="rounded-xl border border-[var(--color-border)] p-2">
                       {editingId === field.id ? (
-                        <div className="space-y-2.5">
+                        <div className="space-y-2.5 p-1">
                           <div className="grid gap-2 sm:grid-cols-2">
                             <Input
                               value={editLabel}
                               onChange={(e) => setEditLabel(e.target.value)}
                               placeholder="Label"
-                              className="min-h-9 text-xs sm:text-sm"
+                              className="min-h-11 text-sm"
                             />
                             <Input
                               value={editUnit}
                               onChange={(e) => setEditUnit(e.target.value)}
                               placeholder="Unit (optional, e.g. km)"
-                              className="min-h-9 text-xs sm:text-sm"
+                              className="min-h-11 text-sm"
                             />
                             <Input
                               type="number"
+                              inputMode="decimal"
                               step="any"
                               value={editMin}
                               onChange={(e) => setEditMin(e.target.value)}
                               placeholder="Min (optional)"
-                              className="font-data min-h-9 text-xs"
+                              className="font-data min-h-11 text-sm"
                             />
                             <Input
                               type="number"
+                              inputMode="decimal"
                               step="any"
                               value={editMax}
                               onChange={(e) => setEditMax(e.target.value)}
                               placeholder="Max (optional)"
-                              className="font-data min-h-9 text-xs"
+                              className="font-data min-h-11 text-sm"
                             />
                             <Input
                               value={editGroup}
                               onChange={(e) => setEditGroup(e.target.value)}
                               placeholder="Group (optional, e.g. run)"
-                              className="min-h-9 text-xs sm:col-span-2"
+                              className="min-h-11 text-sm sm:col-span-2"
                             />
                           </div>
-                          <div className="flex justify-end gap-1.5">
+                          <div className="flex justify-end gap-2">
                             <Button
                               type="button"
                               variant="outline"
+                              aria-label="Cancel editing"
                               onClick={() => setEditingId(null)}
-                              className="h-8 px-2.5 text-xs"
+                              className="min-h-11 px-3 text-xs"
                             >
-                              <X className="h-3.5 w-3.5" />
+                              <X className="h-4 w-4" />
                             </Button>
                             <Button
                               type="button"
                               variant="accent"
                               disabled={busy}
                               onClick={() => void handleSaveEdit(field.id)}
-                              className="h-8 px-3 text-xs"
+                              className="min-h-11 px-4 text-xs"
                             >
-                              <Check className="mr-1 h-3.5 w-3.5" />
+                              <Check className="mr-1 h-4 w-4" />
                               Save
                             </Button>
                           </div>
@@ -1258,25 +1426,25 @@ function CheckinFieldsEditorCard({
                             <button
                               type="button"
                               aria-label={`Reorder ${field.label}`}
-                              className="touch-none rounded p-1 opacity-45 hover:opacity-100"
+                              className="flex h-11 w-8 shrink-0 touch-none items-center justify-center rounded-lg opacity-45 hover:opacity-100"
                               {...attributes}
                               {...listeners}
                             >
                               <GripVertical className="h-4 w-4" />
                             </button>
                             <div className="min-w-0">
-                              <p className="truncate text-xs font-medium sm:text-sm">
+                              <p className="text-sm font-medium break-words">
                                 {field.label}
                                 {field.unit ? ` (${field.unit})` : ""}
                               </p>
-                              <p className="font-mono text-[10px] opacity-50">
+                              <p className="font-mono text-[11px] opacity-60">
                                 {field.key} · {field.type}
                                 {field.group ? ` · group:${field.group}` : ""}
                               </p>
                             </div>
                           </div>
 
-                          <div className="flex shrink-0 items-center gap-1">
+                          <div className="flex shrink-0 items-center">
                             <button
                               type="button"
                               aria-label={`Edit ${field.label}`}
@@ -1292,18 +1460,18 @@ function CheckinFieldsEditorCard({
                                 );
                                 setEditGroup(field.group ?? "");
                               }}
-                              className="rounded-md p-1.5 opacity-60 hover:opacity-100"
+                              className="flex h-11 w-11 items-center justify-center rounded-xl opacity-65 hover:opacity-100"
                             >
-                              <Pencil className="h-3.5 w-3.5" />
+                              <Pencil className="h-4 w-4" />
                             </button>
                             <button
                               type="button"
                               aria-label={`Archive ${field.label}`}
                               disabled={busy}
                               onClick={() => void handleToggleArchive(field)}
-                              className="rounded-md p-1.5 opacity-60 hover:opacity-100"
+                              className="flex h-11 w-11 items-center justify-center rounded-xl opacity-65 hover:opacity-100"
                             >
-                              <Archive className="h-3.5 w-3.5" />
+                              <Archive className="h-4 w-4" />
                             </button>
                           </div>
                         </div>
@@ -1316,9 +1484,9 @@ function CheckinFieldsEditorCard({
           </SortableContext>
         </DndContext>
       ) : (
-        <p className="text-xs opacity-60">
-          No custom check-in fields yet. Your check-in card still shows rest day,
-          no-spend, and notes.
+        <p className="text-xs opacity-65">
+          No custom check-in fields yet. Your check-in card still shows rest
+          day, no-spend, and notes.
         </p>
       )}
 
@@ -1327,7 +1495,7 @@ function CheckinFieldsEditorCard({
           {archivedList.map((field) => (
             <li
               key={field.id}
-              className="flex items-center justify-between gap-2 rounded-xl border border-[var(--color-border)] px-3 py-2 text-xs opacity-65"
+              className="flex items-center justify-between gap-2 rounded-xl border border-[var(--color-border)] px-3 py-1.5 text-xs opacity-75"
             >
               <span>
                 {field.label}{" "}
@@ -1338,7 +1506,7 @@ function CheckinFieldsEditorCard({
               <button
                 type="button"
                 onClick={() => void handleToggleArchive(field)}
-                className="inline-flex items-center gap-1 font-medium hover:opacity-100"
+                className="inline-flex min-h-11 items-center gap-1 px-2 font-medium hover:opacity-100"
               >
                 <ArchiveRestore className="h-3.5 w-3.5" />
                 Restore
@@ -1357,7 +1525,7 @@ function CheckinFieldsEditorCard({
             value={newLabel}
             onChange={(e) => setNewLabel(e.target.value)}
             placeholder="New field label (e.g. Sleep hours)"
-            className="min-h-10 text-xs sm:text-sm"
+            className="min-h-11 text-sm"
           />
           <SelectPicker
             value={newType}
@@ -1371,38 +1539,40 @@ function CheckinFieldsEditorCard({
             value={newUnit}
             onChange={(e) => setNewUnit(e.target.value)}
             placeholder="Unit (optional, e.g. km, h)"
-            className="min-h-10 text-xs"
+            className="min-h-11 text-sm"
           />
           <Input
             value={newGroup}
             onChange={(e) => setNewGroup(e.target.value)}
             placeholder="Pace group (optional, e.g. run)"
-            className="min-h-10 text-xs"
+            className="min-h-11 text-sm"
           />
           <Input
             type="number"
+            inputMode="decimal"
             step="any"
             value={newMin}
             onChange={(e) => setNewMin(e.target.value)}
             placeholder="Min (optional)"
-            className="font-data min-h-10 text-xs"
+            className="font-data min-h-11 text-sm"
           />
           <Input
             type="number"
+            inputMode="decimal"
             step="any"
             value={newMax}
             onChange={(e) => setNewMax(e.target.value)}
             placeholder="Max (optional)"
-            className="font-data min-h-10 text-xs"
+            className="font-data min-h-11 text-sm"
           />
         </div>
         <Button
           type="submit"
           variant="outline"
           disabled={busy || !newLabel.trim()}
-          className="w-full min-h-10 gap-1.5 text-xs"
+          className="min-h-11 w-full gap-1.5 text-xs sm:text-sm"
         >
-          <Plus className="h-3.5 w-3.5" />
+          <Plus className="h-4 w-4" />
           Add check-in field
         </Button>
       </form>
@@ -1418,7 +1588,12 @@ function CheckinFieldsEditorCard({
 
 export default function SettingsPage() {
   const router = useRouter();
+  const mode = useThemeStore((state) => state.mode);
   const applyFromBaseColor = useThemeStore((state) => state.applyFromBaseColor);
+
+  const [user, setUser] = useState<User | null>(
+    () => peekCached<User>(apiPaths.me) ?? null,
+  );
   const [settings, setSettings] = useState<UserSettings | null>(
     () => peekCached<User>(apiPaths.me)?.settings ?? null,
   );
@@ -1443,13 +1618,32 @@ export default function SettingsPage() {
       peekCached<CheckinField[]>(apiPaths.checkinFields) ??
       [],
   );
+  const [activeSection, setActiveSection] = useState<SettingsSection | null>(
+    () => {
+      if (typeof window === "undefined") return null;
+      const param = new URLSearchParams(window.location.search).get("section");
+      return isSettingsSection(param) ? param : null;
+    },
+  );
   const [savingTheme, setSavingTheme] = useState(false);
 
-  async function handleThemeChange(mode: ThemeMode) {
+  function openSection(section: SettingsSection) {
+    setActiveSection(section);
+  }
+
+  function goBackToList() {
+    setActiveSection(null);
+    if (typeof window !== "undefined" && window.location.search) {
+      window.history.replaceState(null, "", "/settings");
+    }
+  }
+
+  async function handleThemeChange(nextMode: ThemeMode) {
     setSavingTheme(true);
     try {
-      const updated = await api.updateSettings(settingsColorsForMode(mode));
+      const updated = await api.updateSettings(settingsColorsForMode(nextMode));
       setSettings(updated);
+      showToast({ message: "Appearance saved", tone: "success" });
     } finally {
       setSavingTheme(false);
     }
@@ -1465,6 +1659,7 @@ export default function SettingsPage() {
     api
       .getMe()
       .then((me) => {
+        setUser(me);
         if (me.settings) {
           setSettings(me.settings);
           applyFromBaseColor(me.settings.baseColor);
@@ -1493,56 +1688,252 @@ export default function SettingsPage() {
       .catch(() => undefined);
   }, [applyFromBaseColor]);
 
+  const activeCategoriesCount = categories.filter((c) => !c.archivedAt).length;
+  const activeAreasCount = areas.filter((a) => !a.archivedAt).length;
+  const activeFieldsCount = checkinFields.filter((f) => !f.archivedAt).length;
+
+  const currency = resolveCurrency(settings?.currency);
+  const periodLabel =
+    BUDGET_PERIOD_LABELS[settings?.budgetPeriod ?? "monthly"] ?? "Monthly";
+  const moneySubtitle = settings
+    ? settings.budgetTarget
+      ? `${currency} · ${periodLabel} · ${formatMoney(settings.budgetTarget, currency)} target`
+      : `${currency} · ${periodLabel}`
+    : "Currency, timezone, spending budget";
+
+  if (activeSection !== null) {
+    return (
+      <PageContainer>
+        <motion.div
+          key={activeSection}
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+        >
+          <header className="mb-5 flex items-center justify-between gap-3 sm:mb-7">
+            <button
+              type="button"
+              onClick={goBackToList}
+              aria-label="Back to Settings"
+              className="btn-accent-outline inline-flex min-h-11 items-center gap-1 rounded-xl px-3 text-xs font-medium sm:text-sm"
+            >
+              <ChevronLeft className="h-4 w-4" />
+              <span>Settings</span>
+            </button>
+
+            <h1 className="min-w-0 flex-1 truncate text-center text-lg font-bold tracking-tight sm:text-xl">
+              {SECTION_TITLES[activeSection]}
+            </h1>
+
+            <div className="w-20" aria-hidden />
+          </header>
+
+          <div className="space-y-4 lg:max-w-2xl">
+            {activeSection === "appearance" && (
+              <>
+                <ThemePicker onChange={handleThemeChange} />
+                {savingTheme && (
+                  <p className="text-center text-xs opacity-60">Saving…</p>
+                )}
+              </>
+            )}
+
+            {activeSection === "money" && (
+              <MoneySettingsCard
+                key={settingsSignature(settings)}
+                settings={settings}
+                wallets={wallets}
+                onSaved={setSettings}
+              />
+            )}
+
+            {activeSection === "categories" && (
+              <CategoriesEditorCard
+                categories={categories}
+                onChanged={setCategories}
+              />
+            )}
+
+            {activeSection === "areas" && (
+              <AreasEditorCard areas={areas} onChanged={setAreas} />
+            )}
+
+            {activeSection === "checkin" && (
+              <>
+                <FloorDayLabelCard
+                  key={settings?.floorDayLabel ?? "Rest day"}
+                  settings={settings}
+                  onSaved={setSettings}
+                />
+                <CheckinFieldsEditorCard
+                  fields={checkinFields}
+                  onChanged={setCheckinFields}
+                />
+              </>
+            )}
+
+            {activeSection === "study" && (
+              <StudySettingsCard
+                key={String(settings?.studySessionsPerWeek ?? "")}
+                settings={settings}
+                onSaved={setSettings}
+              />
+            )}
+
+            {activeSection === "account" && (
+              <HoloCard className="space-y-4">
+                <div>
+                  <p className="text-xs uppercase tracking-wide opacity-60">
+                    Owner account
+                  </p>
+                  <p className="mt-1 text-base font-semibold">
+                    {user?.name || "Gridlife Owner"}
+                  </p>
+                  {user?.email && (
+                    <p className="text-xs opacity-65 sm:text-sm">
+                      {user.email}
+                    </p>
+                  )}
+                </div>
+
+                <Button
+                  type="button"
+                  onClick={handleLogout}
+                  variant="outline"
+                  className="min-h-11 w-full gap-2"
+                >
+                  <LogOut className="h-4 w-4" />
+                  Log out
+                </Button>
+              </HoloCard>
+            )}
+          </div>
+        </motion.div>
+      </PageContainer>
+    );
+  }
+
   return (
     <PageContainer>
       <motion.div
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
       >
-        <header className="mb-6 flex items-center justify-center sm:mb-8">
+        <header className="mb-5 flex items-center justify-center sm:mb-7">
           <h1 className="text-xl font-bold tracking-tight sm:text-2xl">
             Settings
           </h1>
         </header>
 
-        <div className="space-y-4 lg:max-w-2xl">
-          <ThemePicker onChange={handleThemeChange} />
-
-          <BudgetSettingsCard
-            key={settingsSignature(settings)}
-            settings={settings}
-            wallets={wallets}
-            onSaved={setSettings}
+        <HoloCard className="divide-y divide-[var(--color-border)] overflow-hidden p-0 lg:max-w-2xl">
+          <ListRow
+            leading={
+              <span
+                className="flex h-9 w-9 items-center justify-center rounded-xl"
+                style={{ background: "var(--color-surface-subtle)" }}
+              >
+                <Palette className="h-4 w-4 opacity-80" />
+              </span>
+            }
+            title="Appearance"
+            subtitle={mode === "dark" ? "Dark mode" : "Light mode"}
+            showChevron
+            onClick={() => openSection("appearance")}
           />
 
-          <CategoriesEditorCard
-            categories={categories}
-            onChanged={setCategories}
+          <ListRow
+            leading={
+              <span
+                className="flex h-9 w-9 items-center justify-center rounded-xl"
+                style={{ background: "var(--color-surface-subtle)" }}
+              >
+                <WalletIcon className="h-4 w-4 opacity-80" />
+              </span>
+            }
+            title="Money"
+            subtitle={moneySubtitle}
+            showChevron
+            onClick={() => openSection("money")}
           />
 
-          <AreasEditorCard areas={areas} onChanged={setAreas} />
-
-          <CheckinFieldsEditorCard
-            fields={checkinFields}
-            onChanged={setCheckinFields}
+          <ListRow
+            leading={
+              <span
+                className="flex h-9 w-9 items-center justify-center rounded-xl"
+                style={{ background: "var(--color-surface-subtle)" }}
+              >
+                <Tags className="h-4 w-4 opacity-80" />
+              </span>
+            }
+            title="Income sources & categories"
+            subtitle={`${activeCategoriesCount} active`}
+            showChevron
+            onClick={() => openSection("categories")}
           />
 
-          <HoloCard>
-            <Button
-              type="button"
-              onClick={handleLogout}
-              variant="outline"
-              className="w-full min-h-11 gap-2 sm:min-h-12"
-            >
-              <LogOut className="h-4 w-4" />
-              Log out
-            </Button>
-          </HoloCard>
+          <ListRow
+            leading={
+              <span
+                className="flex h-9 w-9 items-center justify-center rounded-xl"
+                style={{ background: "var(--color-surface-subtle)" }}
+              >
+                <FolderKanban className="h-4 w-4 opacity-80" />
+              </span>
+            }
+            title="Task areas"
+            subtitle={`${activeAreasCount} active`}
+            showChevron
+            onClick={() => openSection("areas")}
+          />
 
-          {savingTheme && (
-            <p className="text-center text-xs opacity-50 sm:text-sm">Saving…</p>
-          )}
-        </div>
+          <ListRow
+            leading={
+              <span
+                className="flex h-9 w-9 items-center justify-center rounded-xl"
+                style={{ background: "var(--color-surface-subtle)" }}
+              >
+                <ClipboardList className="h-4 w-4 opacity-80" />
+              </span>
+            }
+            title="Check-in fields"
+            subtitle={`${activeFieldsCount} fields · ${settings?.floorDayLabel || "Rest day"}`}
+            showChevron
+            onClick={() => openSection("checkin")}
+          />
+
+          <ListRow
+            leading={
+              <span
+                className="flex h-9 w-9 items-center justify-center rounded-xl"
+                style={{ background: "var(--color-surface-subtle)" }}
+              >
+                <GraduationCap className="h-4 w-4 opacity-80" />
+              </span>
+            }
+            title="Study"
+            subtitle={
+              settings?.studySessionsPerWeek != null
+                ? `${settings.studySessionsPerWeek} sessions / week`
+                : "Weekly goal not set"
+            }
+            showChevron
+            onClick={() => openSection("study")}
+          />
+
+          <ListRow
+            leading={
+              <span
+                className="flex h-9 w-9 items-center justify-center rounded-xl"
+                style={{ background: "var(--color-surface-subtle)" }}
+              >
+                <UserIcon className="h-4 w-4 opacity-80" />
+              </span>
+            }
+            title="Account"
+            subtitle={user?.email ?? "Log out"}
+            showChevron
+            onClick={() => openSection("account")}
+          />
+        </HoloCard>
       </motion.div>
     </PageContainer>
   );

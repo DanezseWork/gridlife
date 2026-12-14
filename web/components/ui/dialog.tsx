@@ -32,7 +32,7 @@ function DialogOverlay({
       data-slot="dialog-overlay"
       className={cn(
         "fixed inset-0 z-50",
-        "bg-black/40 dark:bg-black/65",
+        "bg-black/45 dark:bg-black/65",
         "backdrop-blur-xs",
         "transition-opacity duration-200",
         "data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
@@ -57,14 +57,19 @@ function DialogContent({
       <DialogPrimitive.Popup
         data-slot="dialog-content"
         className={cn(
-          "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-2xl p-5 text-sm duration-200 outline-none sm:max-w-sm",
-          "bg-[var(--color-popover)] text-[var(--color-inverse)]",
-          "border border-[var(--color-border)] shadow-2xl",
-          "data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          "fixed inset-x-0 bottom-0 z-50 grid max-h-[90dvh] w-full gap-4 overflow-y-auto rounded-t-2xl border-t border-[var(--color-border)] bg-[var(--color-popover)] p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] text-sm text-[var(--color-inverse)] shadow-2xl duration-200 outline-none",
+          "data-starting-style:translate-y-6 data-ending-style:translate-y-6",
+          "md:inset-auto md:top-1/2 md:left-1/2 md:max-h-[88vh] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-2xl md:border md:pb-5 md:data-starting-style:translate-y-0 md:data-ending-style:translate-y-0",
+          "md:data-open:animate-in md:data-open:fade-in-0 md:data-open:zoom-in-95 md:data-closed:animate-out md:data-closed:fade-out-0 md:data-closed:zoom-out-95",
+          "sm:max-w-md",
           className
         )}
         {...props}
       >
+        <div
+          aria-hidden
+          className="mx-auto -mt-1 -mb-1 h-1 w-10 shrink-0 rounded-full bg-[var(--color-border)] md:hidden"
+        />
         {children}
         {showCloseButton && (
           <DialogPrimitive.Close
@@ -72,13 +77,13 @@ function DialogContent({
             render={
               <Button
                 variant="ghost"
-                className="absolute top-2 right-2"
-                size="icon-sm"
+                aria-label="Close"
+                className="absolute top-2.5 right-2.5 h-11 w-11 rounded-xl"
+                size="icon"
               />
             }
           >
-            <XIcon
-            />
+            <XIcon className="h-4 w-4" />
             <span className="sr-only">Close</span>
           </DialogPrimitive.Close>
         )}
@@ -91,7 +96,7 @@ function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="dialog-header"
-      className={cn("flex flex-col gap-2", className)}
+      className={cn("flex flex-col gap-1.5 pr-10", className)}
       {...props}
     />
   )
@@ -129,7 +134,7 @@ function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
     <DialogPrimitive.Title
       data-slot="dialog-title"
       className={cn(
-        "font-heading text-base leading-none font-medium",
+        "font-heading text-base leading-snug font-semibold",
         className
       )}
       {...props}

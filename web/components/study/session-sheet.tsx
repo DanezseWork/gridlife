@@ -35,6 +35,7 @@ import {
   extractUrlDomain,
 } from "@/lib/study-content";
 import { cn } from "@/lib/utils";
+import { showToast } from "@/store/toast";
 
 export interface SessionSheetContext {
   session: StudySessionItem;
@@ -455,6 +456,7 @@ function SessionSheetInner({
     });
     await navigator.clipboard.writeText(prompt);
     setCopiedPrompt(true);
+    showToast({ message: "AI prompt copied" });
     window.setTimeout(() => setCopiedPrompt(false), 2000);
   }
 
@@ -708,8 +710,9 @@ export function SessionSheet({
   return (
     <Sheet open={open && context !== null} onOpenChange={onOpenChange}>
       <SheetContent
-        side="bottom"
-        className="mx-auto max-h-[92dvh] w-full gap-0 overflow-hidden rounded-t-2xl p-0 sm:max-w-2xl"
+        side="responsive"
+        size="lg"
+        className="max-h-[92dvh] gap-0 overflow-hidden p-0 sm:max-w-2xl"
       >
         {open && context && (
           <SessionSheetInner

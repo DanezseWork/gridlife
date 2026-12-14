@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Check, Plus, Trash2, X } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -15,6 +16,7 @@ import {
   peekCached,
   TASK_KINDS,
   type Area,
+  type Subtask,
   type TaskKind,
   type TaskStatus,
 } from "@/lib/api";
@@ -37,7 +39,13 @@ interface EditTaskDialogProps {
   initialStatus?: TaskStatus;
   initialKind?: TaskKind;
   initialArea?: string | null;
+  subtasks?: Subtask[];
   onSave: (form: EditTaskForm) => Promise<void>;
+  onDrop?: () => void;
+  onDelete?: () => void;
+  onCreateSubtask?: (title: string) => Promise<void>;
+  onToggleSubtask?: (subtaskId: string) => Promise<void>;
+  onDeleteSubtask?: (subtaskId: string) => Promise<void>;
 }
 
 function EditTaskFormBody({
@@ -46,7 +54,13 @@ function EditTaskFormBody({
   initialStatus = "todo",
   initialKind = "task",
   initialArea = null,
+  subtasks = [],
   onSave,
+  onDrop,
+  onDelete,
+  onCreateSubtask,
+  onToggleSubtask,
+  onDeleteSubtask,
   onClose,
 }: Omit<EditTaskDialogProps, "open" | "onOpenChange"> & {
   onClose: () => void;
@@ -61,8 +75,8 @@ function EditTaskFormBody({
   const [areas, setAreas] = useState<Area[]>(
     () => peekCached<Area[]>(apiPaths.areas) ?? [],
   );
-  const [dropping, setDropping] = useState(false);
-  const [dropReason, setDropReason] = useState("");
+  const [newSubtask, setNewSubtask] = useState("");
+  const [addingSubtask, setAddingSubtask] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -81,21 +95,30 @@ function EditTaskFormBody({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!title.trim()) return;
-    if (dropping && !dropReason.trim()) return;
 
     setSubmitting(true);
     try {
       await onSave({
         title: title.trim(),
         details: details.trim(),
-        status: dropping ? "dropped" : status,
+        status,
         kind,
         area,
-        dropReason: dropping ? dropReason.trim() : undefined,
       });
       onClose();
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleAddSubtask() {
+    if (!newSubtask.trim() || !onCreateSubtask) return;
+    setAddingSubtask(true);
+    try {
+      await onCreateSubtask(newSubtask.trim());
+      setNewSubtask("");
+    } finally {
+      setAddingSubtask(false);
     }
   }
 
@@ -112,6 +135,7 @@ function EditTaskFormBody({
           onChange={(e) => setTitle(e.target.value)}
           placeholder="What needs doing?"
           autoFocus
+          className="min-h-11"
         />
       </div>
 
@@ -123,15 +147,12 @@ function EditTaskFormBody({
               <button
                 key={option}
                 type="button"
-                onClick={() => {
-                  setDropping(false);
-                  setStatus(option);
-                }}
+                onClick={() => setStatus(option)}
                 className={cn(
-                  "min-h-8 flex-1 rounded-lg border px-2 py-1 text-xs capitalize transition-colors",
-                  !dropping && status === option
+                  "min-h-11 flex-1 rounded-xl border px-2 py-1 text-xs capitalize transition-colors",
+                  status === option
                     ? "chip-active"
-                    : "border-[var(--color-border)] opacity-70 hover:opacity-100",
+                    : "border-[var(--color-border)] opacity-75 hover:opacity-100",
                 )}
               >
                 {option}
@@ -149,10 +170,10 @@ function EditTaskFormBody({
                 type="button"
                 onClick={() => setKind(option)}
                 className={cn(
-                  "min-h-8 flex-1 rounded-lg border px-1.5 py-1 text-xs capitalize transition-colors",
+                  "min-h-11 flex-1 rounded-xl border px-1.5 py-1 text-xs capitalize transition-colors",
                   kind === option
                     ? "chip-active"
-                    : "border-[var(--color-border)] opacity-70 hover:opacity-100",
+                    : "border-[var(--color-border)] opacity-75 hover:opacity-100",
                 )}
               >
                 {option}
@@ -170,10 +191,10 @@ function EditTaskFormBody({
               type="button"
               onClick={() => setArea(null)}
               className={cn(
-                "min-h-8 rounded-lg border px-2.5 py-1 text-xs transition-colors",
+                "min-h-11 rounded-xl border px-3 py-1 text-xs transition-colors",
                 area === null
                   ? "chip-active"
-                  : "border-[var(--color-border)] opacity-70 hover:opacity-100",
+                  : "border-[var(--color-border)] opacity-75 hover:opacity-100",
               )}
             >
               None
@@ -184,10 +205,10 @@ function EditTaskFormBody({
                 type="button"
                 onClick={() => setArea(item.slug)}
                 className={cn(
-                  "min-h-8 rounded-lg border px-2.5 py-1 text-xs transition-colors",
+                  "min-h-11 rounded-xl border px-3 py-1 text-xs transition-colors",
                   area === item.slug
                     ? "chip-active"
-                    : "border-[var(--color-border)] opacity-70 hover:opacity-100",
+                    : "border-[var(--color-border)] opacity-75 hover:opacity-100",
                 )}
               >
                 {item.name}
@@ -198,10 +219,10 @@ function EditTaskFormBody({
                 type="button"
                 onClick={() => setArea(initialArea)}
                 className={cn(
-                  "min-h-8 rounded-lg border px-2.5 py-1 text-xs capitalize transition-colors",
+                  "min-h-11 rounded-xl border px-3 py-1 text-xs capitalize transition-colors",
                   area === initialArea
                     ? "chip-active"
-                    : "border-[var(--color-border)] opacity-70 hover:opacity-100",
+                    : "border-[var(--color-border)] opacity-75 hover:opacity-100",
                 )}
               >
                 {initialArea.replace(/_/g, " ")} (archived)
@@ -218,44 +239,149 @@ function EditTaskFormBody({
           value={details}
           onChange={(e) => setDetails(e.target.value)}
           placeholder="Notes or context"
+          className="min-h-11"
         />
       </div>
 
-      <div
-        className="space-y-2 border-t pt-3"
-        style={{ borderColor: "var(--color-border)" }}
-      >
-        <button
-          type="button"
-          onClick={() => setDropping((v) => !v)}
-          className={cn(
-            "text-xs font-medium transition-opacity",
-            dropping ? "opacity-100" : "opacity-55 hover:opacity-90",
-          )}
-          style={dropping ? { color: "var(--color-expense)" } : undefined}
+      {(onCreateSubtask || subtasks.length > 0) && (
+        <div
+          className="space-y-2 border-t pt-3"
+          style={{ borderColor: "var(--color-border)" }}
         >
-          {dropping ? "Cancel dropping task" : "Drop this task instead…"}
-        </button>
+          <Label>Subtasks ({subtasks.filter((s) => s.completed).length}/{subtasks.length})</Label>
+          {subtasks.length > 0 && (
+            <ul className="space-y-1">
+              {subtasks.map((sub) => (
+                <li
+                  key={sub.id}
+                  className="flex items-center gap-2 rounded-xl px-2 py-1"
+                  style={{ background: "var(--color-surface-subtle)" }}
+                >
+                  {onToggleSubtask && (
+                    <button
+                      type="button"
+                      aria-label={
+                        sub.completed
+                          ? `Mark ${sub.title} incomplete`
+                          : `Mark ${sub.title} complete`
+                      }
+                      onClick={() => void onToggleSubtask(sub.id)}
+                      className="flex h-11 w-11 shrink-0 items-center justify-center"
+                    >
+                      <span
+                        className="flex h-5 w-5 items-center justify-center rounded border"
+                        style={{
+                          borderColor: sub.completed
+                            ? "var(--color-accent)"
+                            : "color-mix(in srgb, var(--color-inverse) 35%, transparent)",
+                          background: sub.completed
+                            ? "var(--color-accent)"
+                            : "transparent",
+                          color: "var(--color-on-accent)",
+                        }}
+                      >
+                        {sub.completed && <Check className="h-3 w-3" strokeWidth={3} />}
+                      </span>
+                    </button>
+                  )}
+                  <span
+                    className={cn(
+                      "min-w-0 flex-1 text-sm",
+                      sub.completed && "line-through opacity-60",
+                    )}
+                  >
+                    {sub.title}
+                  </span>
+                  {onDeleteSubtask && !sub.completed && (
+                    <button
+                      type="button"
+                      aria-label={`Delete subtask ${sub.title}`}
+                      onClick={() => void onDeleteSubtask(sub.id)}
+                      className="flex h-11 w-11 shrink-0 items-center justify-center opacity-55 hover:opacity-100"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
 
-        {dropping && (
-          <Input
-            value={dropReason}
-            onChange={(e) => setDropReason(e.target.value)}
-            placeholder="One-line reason for dropping (required)"
-            required
-          />
-        )}
-      </div>
+          {onCreateSubtask && (
+            <div className="flex gap-2">
+              <Input
+                value={newSubtask}
+                onChange={(e) => setNewSubtask(e.target.value)}
+                placeholder="Add subtask…"
+                className="min-h-11 flex-1"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void handleAddSubtask();
+                  }
+                }}
+              />
+              <button
+                type="button"
+                disabled={!newSubtask.trim() || addingSubtask}
+                onClick={() => void handleAddSubtask()}
+                aria-label="Add subtask"
+                className="btn-accent-outline flex h-11 w-11 shrink-0 items-center justify-center rounded-xl disabled:opacity-40"
+              >
+                <Plus className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       <button
         type="submit"
-        disabled={
-          !title.trim() || (dropping && !dropReason.trim()) || submitting
-        }
-        className="btn-accent w-full rounded-lg py-2.5 text-sm font-medium disabled:opacity-40"
+        disabled={!title.trim() || submitting}
+        className="btn-accent min-h-11 w-full rounded-xl text-sm font-medium disabled:opacity-40"
       >
-        {submitting ? "Saving…" : dropping ? "Drop task" : "Save changes"}
+        {submitting ? "Saving…" : "Save changes"}
       </button>
+
+      {(onDrop || onDelete) && (
+        <div
+          className="flex gap-2 border-t pt-3"
+          style={{ borderColor: "var(--color-border)" }}
+        >
+          {onDrop && (
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => {
+                onClose();
+                onDrop();
+              }}
+              className="btn-accent-outline min-h-11 flex-1 rounded-xl px-3 text-xs font-medium opacity-80 hover:opacity-100 sm:text-sm"
+            >
+              Drop task
+            </button>
+          )}
+          {onDelete && (
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => {
+                onClose();
+                onDelete();
+              }}
+              className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl border text-xs font-medium transition-opacity hover:opacity-85 sm:text-sm"
+              style={{
+                color: "var(--color-expense)",
+                borderColor:
+                  "color-mix(in srgb, var(--color-expense) 35%, transparent)",
+              }}
+            >
+              <Trash2 className="h-4 w-4" />
+              Delete
+            </button>
+          )}
+        </div>
+      )}
     </form>
   );
 }
@@ -268,7 +394,13 @@ export function EditTaskDialog({
   initialStatus,
   initialKind,
   initialArea,
+  subtasks,
   onSave,
+  onDrop,
+  onDelete,
+  onCreateSubtask,
+  onToggleSubtask,
+  onDeleteSubtask,
 }: EditTaskDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -284,7 +416,13 @@ export function EditTaskDialog({
             initialStatus={initialStatus}
             initialKind={initialKind}
             initialArea={initialArea}
+            subtasks={subtasks}
             onSave={onSave}
+            onDrop={onDrop}
+            onDelete={onDelete}
+            onCreateSubtask={onCreateSubtask}
+            onToggleSubtask={onToggleSubtask}
+            onDeleteSubtask={onDeleteSubtask}
             onClose={() => onOpenChange(false)}
           />
         )}

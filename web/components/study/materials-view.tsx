@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { HoloCard } from "@/components/holo-card";
 import { ScanlineSkeleton } from "@/components/scanline-skeleton";
+import { EmptyState } from "@/components/ui/empty-state";
 import {
   Dialog,
   DialogContent,
@@ -406,13 +407,22 @@ export function MaterialsView({
           <ScanlineSkeleton className="h-24 rounded-2xl" />
         </div>
       ) : filtered.length === 0 ? (
-        <HoloCard className="py-10 text-center">
-          <p className="text-sm opacity-65">
-            {materials.length === 0
-              ? "No materials in your library yet."
-              : "No materials match your filter."}
-          </p>
-        </HoloCard>
+        <EmptyState
+          title={
+            materials.length === 0
+              ? "No materials in your library yet"
+              : "No materials match your filter"
+          }
+          actionLabel={materials.length === 0 ? "Add material" : undefined}
+          onAction={
+            materials.length === 0
+              ? () => {
+                  setEditing(null);
+                  setDialogOpen(true);
+                }
+              : undefined
+          }
+        />
       ) : (
         <div className="space-y-2.5">
           {filtered.map((mat) => {

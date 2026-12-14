@@ -34,6 +34,7 @@ interface SortableTaskListProps {
   canToggle: (task: Task) => boolean;
   onToggle: (taskId: string) => void;
   onDelete?: (taskId: string) => void;
+  onDrop?: (taskId: string) => void;
   onUntrack?: (taskId: string) => void;
   allowHabitUntrack?: boolean;
   onUpdate?: (
@@ -42,11 +43,6 @@ interface SortableTaskListProps {
   ) => Promise<void>;
   onCreateSubtask?: (taskId: string, title: string) => Promise<void>;
   onToggleSubtask?: (taskId: string, subtaskId: string) => Promise<void>;
-  onUpdateSubtask?: (
-    taskId: string,
-    subtaskId: string,
-    title: string,
-  ) => Promise<void>;
   onDeleteSubtask?: (taskId: string, subtaskId: string) => Promise<void>;
   onTransfer?: (taskId: string) => Promise<void>;
   transferringTaskId?: string | null;
@@ -59,6 +55,7 @@ interface SortableTaskListItemProps {
   canToggle: boolean;
   onToggle: (taskId: string) => void;
   onDelete?: (taskId: string) => void;
+  onDrop?: (taskId: string) => void;
   onUntrack?: (taskId: string) => void;
   allowHabitUntrack?: boolean;
   onUpdate?: (
@@ -67,11 +64,6 @@ interface SortableTaskListItemProps {
   ) => Promise<void>;
   onCreateSubtask?: (taskId: string, title: string) => Promise<void>;
   onToggleSubtask?: (taskId: string, subtaskId: string) => Promise<void>;
-  onUpdateSubtask?: (
-    taskId: string,
-    subtaskId: string,
-    title: string,
-  ) => Promise<void>;
   onDeleteSubtask?: (taskId: string, subtaskId: string) => Promise<void>;
   onTransfer?: (taskId: string) => Promise<void>;
   transferringTaskId?: string | null;
@@ -83,12 +75,12 @@ function SortableTaskListItem({
   canToggle,
   onToggle,
   onDelete,
+  onDrop,
   onUntrack,
   allowHabitUntrack,
   onUpdate,
   onCreateSubtask,
   onToggleSubtask,
-  onUpdateSubtask,
   onDeleteSubtask,
   onTransfer,
   transferringTaskId,
@@ -116,12 +108,12 @@ function SortableTaskListItem({
         canToggle={canToggle}
         onToggle={onToggle}
         onDelete={onDelete}
+        onDrop={onDrop}
         onUntrack={onUntrack}
         allowHabitUntrack={allowHabitUntrack}
         onUpdate={onUpdate}
         onCreateSubtask={onCreateSubtask}
         onToggleSubtask={onToggleSubtask}
-        onUpdateSubtask={onUpdateSubtask}
         onDeleteSubtask={onDeleteSubtask}
         onTransfer={onTransfer}
         transferring={transferringTaskId === task.id}
@@ -138,12 +130,12 @@ export function SortableTaskList({
   canToggle,
   onToggle,
   onDelete,
+  onDrop,
   onUntrack,
   allowHabitUntrack = false,
   onUpdate,
   onCreateSubtask,
   onToggleSubtask,
-  onUpdateSubtask,
   onDeleteSubtask,
   onTransfer,
   transferringTaskId,
@@ -183,63 +175,71 @@ export function SortableTaskList({
   }
 
   return (
-    <div className="flex flex-col gap-3 sm:gap-4">
+    <div className="space-y-3">
       {readOnly ? (
-        tasks.map((task) => (
-          <TaskListItem
-            key={task.id}
-            task={task}
-            canToggle={false}
-            onToggle={onToggle}
-            readOnly
-          />
-        ))
-      ) : (
-        <>
-          {incompleteTasks.length > 0 && (
-            <DndContext
-              sensors={sensors}
-              collisionDetection={closestCenter}
-              onDragEnd={handleDragEnd}
-            >
-              <SortableContext
-                items={incompleteTasks.map((task) => task.id)}
-                strategy={verticalListSortingStrategy}
-              >
-                {incompleteTasks.map((task) => (
-                  <SortableTaskListItem
-                    key={task.id}
-                    task={task}
-                    canToggle={canToggle(task)}
-                    onToggle={onToggle}
-                    onDelete={task.habitId ? undefined : onDelete}
-                    onUntrack={onUntrack}
-                    allowHabitUntrack={allowHabitUntrack}
-                    onUpdate={task.habitId ? undefined : onUpdate}
-                    onCreateSubtask={onCreateSubtask}
-                    onToggleSubtask={onToggleSubtask}
-                    onUpdateSubtask={onUpdateSubtask}
-                    onDeleteSubtask={onDeleteSubtask}
-                    onTransfer={onTransfer}
-                    transferringTaskId={transferringTaskId}
-                  />
-                ))}
-              </SortableContext>
-            </DndContext>
-          )}
-
-          {completedTasks.map((task) => (
+        <div className="app-card divide-y divide-[var(--color-border)] overflow-hidden rounded-2xl">
+          {tasks.map((task) => (
             <TaskListItem
               key={task.id}
               task={task}
-              canToggle={canToggle(task)}
+              canToggle={false}
               onToggle={onToggle}
-              onUntrack={onUntrack}
-              allowHabitUntrack={allowHabitUntrack}
-              onCreateSubtask={onCreateSubtask}
-              onToggleSubtask={onToggleSubtask}
+              readOnly
             />
           ))}
+        </div>
+      ) : (
+        <>
+          {incompleteTasks.length > 0 && (
+            <div className="app-card divide-y divide-[var(--color-border)] overflow-hidden rounded-2xl">
+              <DndContext
+                sensors={sensors}
+                collisionDetection={closestCenter}
+                onDragEnd={handleDragEnd}
+              >
+                <SortableContext
+                  items={incompleteTasks.map((task) => task.id)}
+                  strategy={verticalListSortingStrategy}
+                >
+                  {incompleteTasks.map((task) => (
+                    <SortableTaskListItem
+                      key={task.id}
+                      task={task}
+                      canToggle={canToggle(task)}
+                      onToggle={onToggle}
+                      onDelete={task.habitId ? undefined : onDelete}
+                      onDrop={task.habitId ? undefined : onDrop}
+                      onUntrack={onUntrack}
+                      allowHabitUntrack={allowHabitUntrack}
+                      onUpdate={task.habitId ? undefined : onUpdate}
+                      onCreateSubtask={onCreateSubtask}
+                      onToggleSubtask={onToggleSubtask}
+                      onDeleteSubtask={onDeleteSubtask}
+                      onTransfer={onTransfer}
+                      transferringTaskId={transferringTaskId}
+                    />
+                  ))}
+                </SortableContext>
+              </DndContext>
+            </div>
+          )}
+
+          {completedTasks.length > 0 && (
+            <div className="app-card divide-y divide-[var(--color-border)] overflow-hidden rounded-2xl">
+              {completedTasks.map((task) => (
+                <TaskListItem
+                  key={task.id}
+                  task={task}
+                  canToggle={canToggle(task)}
+                  onToggle={onToggle}
+                  onUntrack={onUntrack}
+                  allowHabitUntrack={allowHabitUntrack}
+                  onCreateSubtask={onCreateSubtask}
+                  onToggleSubtask={onToggleSubtask}
+                />
+              ))}
+            </div>
+          )}
         </>
       )}
     </div>

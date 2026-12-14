@@ -20,6 +20,7 @@ import {
 import { HoloCard } from "@/components/holo-card";
 import { PageContainer } from "@/components/page-container";
 import { ScanlineSkeleton } from "@/components/scanline-skeleton";
+import { EmptyState } from "@/components/ui/empty-state";
 import { CardManagerView } from "@/components/study/card-manager-view";
 import { MaterialsView } from "@/components/study/materials-view";
 import {
@@ -60,6 +61,7 @@ import { nextHabitColor } from "@/lib/habit-colors";
 import { getHabitIconComponent } from "@/lib/habit-icons";
 import { cn } from "@/lib/utils";
 import { useThemeStore } from "@/store/theme";
+import { showToast } from "@/store/toast";
 
 type StudySubView =
   | { kind: "home" }
@@ -180,8 +182,10 @@ export default function StudyPage() {
     };
     if (editingPlan) {
       await api.updateStudyPlan(editingPlan.id, payload);
+      showToast({ message: "Study plan saved", tone: "success" });
     } else {
       await api.createStudyPlan(payload);
+      showToast({ message: "Study plan created", tone: "success" });
     }
     await loadData({ silent: true });
   }
@@ -210,6 +214,7 @@ export default function StudyPage() {
       setView({ kind: "home" });
     }
     await loadData({ silent: true });
+    showToast({ message: "Study plan archived" });
   }
 
   async function handleSaveDeck(data: {
@@ -220,8 +225,10 @@ export default function StudyPage() {
   }) {
     if (editingDeck) {
       await api.updateStudyDeck(editingDeck.id, data);
+      showToast({ message: "Deck saved", tone: "success" });
     } else {
       await api.createStudyDeck(data);
+      showToast({ message: "Deck created", tone: "success" });
     }
     await loadData({ silent: true });
   }
@@ -232,6 +239,7 @@ export default function StudyPage() {
       setView({ kind: "home" });
     }
     await loadData({ silent: true });
+    showToast({ message: "Deck deleted" });
   }
 
   function findSheetContextById(sessionId: string): SessionSheetContext | null {
@@ -434,7 +442,7 @@ export default function StudyPage() {
             type="button"
             aria-label="Open Materials library"
             onClick={() => setView({ kind: "materials" })}
-            className="btn-accent-outline inline-flex h-10 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-medium"
+            className="btn-accent-outline inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-medium"
           >
             <BookOpen className="h-4 w-4" />
             <span className="hidden sm:inline">Materials</span>
@@ -467,7 +475,7 @@ export default function StudyPage() {
               setEditingPlan(null);
               setPlanDialogOpen(true);
             }}
-            className="btn-accent flex h-10 w-10 items-center justify-center rounded-full transition-transform active:scale-95"
+            className="btn-accent flex h-11 w-11 items-center justify-center rounded-full transition-transform active:scale-95"
           >
             <Plus className="h-5 w-5" strokeWidth={2.5} />
           </button>
@@ -596,33 +604,17 @@ export default function StudyPage() {
               </div>
 
               {overview.plans.length === 0 ? (
-                <HoloCard className="p-7 text-center">
-                  <p className="text-sm opacity-65">
-                    No active study plans yet. Create a plan or import a plan
-                    pack JSON.
-                  </p>
-                  <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingPlan(null);
-                        setPlanDialogOpen(true);
-                      }}
-                      className="btn-accent inline-flex min-h-10 items-center gap-1.5 rounded-xl px-4 text-sm font-medium"
-                    >
-                      <Plus className="h-4 w-4" />
-                      Create study plan
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPackImportOpen(true)}
-                      className="btn-accent-outline inline-flex min-h-10 items-center gap-1.5 rounded-xl px-4 text-sm font-medium"
-                    >
-                      <Upload className="h-4 w-4" />
-                      Import plan pack
-                    </button>
-                  </div>
-                </HoloCard>
+                <EmptyState
+                  title="No active study plans yet"
+                  description="Create a plan or import a plan pack JSON."
+                  actionLabel="Create study plan"
+                  onAction={() => {
+                    setEditingPlan(null);
+                    setPlanDialogOpen(true);
+                  }}
+                  secondaryActionLabel="Import plan pack"
+                  onSecondaryAction={() => setPackImportOpen(true)}
+                />
               ) : (
                 <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
                   {overview.plans.map((plan) => {
@@ -831,24 +823,16 @@ export default function StudyPage() {
               </div>
 
               {overview.decks.length === 0 ? (
-                <HoloCard className="p-6 text-center">
-                  <p className="text-sm opacity-65">
-                    No flashcard decks yet. Create one or import your Anki
-                    plain-text export.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditingDeck(null);
-                      setDeckDefaultPlanId(null);
-                      setDeckDialogOpen(true);
-                    }}
-                    className="btn-accent-outline mt-3 inline-flex min-h-10 items-center gap-1.5 rounded-xl px-4 text-xs font-medium"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Create deck
-                  </button>
-                </HoloCard>
+                <EmptyState
+                  title="No flashcard decks yet"
+                  description="Create a deck or import your Anki plain-text export."
+                  actionLabel="Create deck"
+                  onAction={() => {
+                    setEditingDeck(null);
+                    setDeckDefaultPlanId(null);
+                    setDeckDialogOpen(true);
+                  }}
+                />
               ) : (
                 <div className="space-y-2.5">
                   {overview.decks.map((deck) => (
@@ -934,6 +918,7 @@ export default function StudyPage() {
         onOpenChange={setPackImportOpen}
         onImported={async () => {
           await loadData({ silent: true });
+          showToast({ message: "Plan pack imported", tone: "success" });
         }}
       />
 
@@ -970,11 +955,13 @@ export default function StudyPage() {
         onQuickComplete={async (sessionId, notes) => {
           const res = await api.completeStudySession(sessionId, notes);
           await loadData({ silent: true, nextProgression: res.progression });
+          showToast({ message: "Session completed", tone: "success" });
           return res;
         }}
         onAddStructure={async (sessionId) => {
           await api.updateStudySession(sessionId, { applyTemplate: true });
           await loadData({ silent: true });
+          showToast({ message: "Structure added", tone: "success" });
         }}
         onEditSession={(sess) => {
           setHomeSheetSessionId(null);

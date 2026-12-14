@@ -2,6 +2,7 @@ import { BottomNav } from "@/components/bottom-nav";
 import { AuthGuard } from "@/components/auth-guard";
 import { DataPrefetch } from "@/components/data-prefetch";
 import { SideNav } from "@/components/side-nav";
+import { ToastViewport } from "@/components/ui/toast-viewport";
 
 export default function AppLayout({
   children,
@@ -20,6 +21,7 @@ export default function AppLayout({
           <main className="flex-1">{children}</main>
         </div>
         <BottomNav />
+        <ToastViewport />
       </div>
     </AuthGuard>
   );

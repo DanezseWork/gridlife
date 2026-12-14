@@ -12,7 +12,7 @@ import {
 import { cn } from "@/lib/utils";
 
 const navItems = [
-  { href: "/tasks", label: "Tasks", icon: CheckSquare },
+  { href: "/tasks", label: "Today", icon: CheckSquare },
   { href: "/habits", label: "Habits", icon: ListChecks },
   { href: "/study", label: "Study", icon: GraduationCap },
   { href: "/finance", label: "Finance", icon: Wallet },
@@ -38,6 +38,7 @@ export function BottomNav() {
             <Link
               key={href}
               href={href}
+              aria-current={active ? "page" : undefined}
               className={cn(
                 "flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 py-1 text-[11px] transition-colors sm:px-3 sm:text-sm",
                 active

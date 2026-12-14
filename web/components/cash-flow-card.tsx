@@ -37,12 +37,12 @@ export function CashFlowCard({ summary }: CashFlowCardProps) {
         <div className="space-y-2">
           <p className="text-xs font-medium opacity-55">This month</p>
 
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-2 text-sm leading-relaxed sm:text-base">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm leading-relaxed sm:gap-x-2 sm:text-base">
             <button
               type="button"
               onClick={() => setSourcesOpen((open) => !open)}
               aria-expanded={sourcesOpen}
-              className="inline-flex min-h-9 items-center gap-1 rounded-lg border px-2.5 py-1 text-left transition-colors hover:bg-[var(--color-surface-subtle)]"
+              className="inline-flex min-h-11 items-center gap-1 rounded-xl border px-3 py-1.5 text-left transition-colors hover:bg-[var(--color-surface-subtle)]"
               style={{ borderColor: "var(--color-border)" }}
             >
               <span className="opacity-70">In</span>
@@ -60,7 +60,7 @@ export function CashFlowCard({ summary }: CashFlowCardProps) {
               />
             </button>
 
-            <span className="opacity-35" aria-hidden>
+            <span className="hidden opacity-35 sm:inline" aria-hidden>
               ·
             </span>
 
@@ -78,7 +78,7 @@ export function CashFlowCard({ summary }: CashFlowCardProps) {
               </span>
             </span>
 
-            <span className="opacity-35" aria-hidden>
+            <span className="hidden opacity-35 sm:inline" aria-hidden>
               ·
             </span>
 

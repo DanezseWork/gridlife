@@ -48,6 +48,22 @@ For local setup see [`README.md`](../README.md), for self-hosting see [`SELF_HOS
 
 ---
 
+## UI Patterns & Mobile-First Architecture
+
+Gridlife is designed for a `390px` phone viewport first and scales to desktop (`md+`) without introducing separate mobile routes:
+
+- **Navigation & global primitives**:
+  - Bottom nav on phones (`BottomNav`) and sticky sidebar on desktop (`SideNav`) expose five tabs: **Today** (`/tasks`), **Habits** (`/habits`), **Study** (`/study`), **Finance** (`/finance`), and **Settings** (`/settings`).
+  - Shared primitives live in `web/components/ui/`: responsive `Sheet` & `Dialog` (bottom sheets under `md` with grab handle and safe-area padding, centered dialogs at `md+`), `ListRow` (title, secondary line, right-aligned value/action), `EmptyState` (actionable next step with button), and `ToastViewport` (`web/store/toast.ts`, supporting deferred commits with **Undo** for reversible actions such as completing/dropping tasks, deleting transactions, skipping expected occurrences, or pausing/archiving items).
+  - Accessibility: `>= 44px` (`min-h-11`) interactive touch targets, `aria-label` on all icon-only buttons, visible `:focus-visible` outlines, non-color status badges/icons (for over-budget, near-limit, late, and overdue states), and WCAG AA contrast across Dark and Light themes.
+- **Per-screen layout**:
+  - **Today (`/tasks`)**: Daily check-in collapses to one summary row once saved; overdue tasks collapse to `"N overdue"` with `"Move all to today"` and expand to compact rows with icon actions; Today's list collapses subtasks behind `"2/4"` chips and moves the month calendar below behind a `"Calendar"` disclosure.
+  - **Habits (`/habits`)**: Card row 1 shows icon + untruncated full name (tap to edit/toggle Track) + today's check/`+` button; row 2 shows frequency badge + streak; heatmap grid defaults to 12 weeks on mobile with a `12 weeks` / `Year` toggle.
+  - **Finance (`/finance`)**: Three segments (**Overview · Activity · Plan**). **Overview** leads with net worth + monthly delta, cash flow, spending budgets, next 5 upcoming items, and a horizontal wallet chip strip. **Activity** groups transactions by day with search, type/wallet/category/budget filter chips, and `"Load more"`. **Plan** combines active/paused recurring & scheduled rules with a merged past-and-projected `"If nothing changes"` timeline chart (`Month` / `Year` / `5Y`). New transactions lead with a large `inputMode="decimal"` amount field, type/category/wallet chips, date chips, and a collapsible `"Repeat"` row.
+  - **Settings (`/settings`)**: Split into seven independent sub-screens (**Appearance**, **Money**, **Income sources & categories**, **Task areas**, **Check-in fields**, **Study**, **Account**) that each save on their own.
+
+---
+
 ## Database & Schema Isolation
 
 - Everything Gridlife owns — tables, indexes, `_prisma_migrations`, and optional assistant SQL functions — lives inside the PostgreSQL schema **`gridlife`** (selected by appending `schema=gridlife` to both `DATABASE_URL` and `DIRECT_URL`).

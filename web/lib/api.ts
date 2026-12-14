@@ -904,6 +904,7 @@ export const apiPaths = {
   budgets: "/budgets",
   allBudgets: "/budgets?includeArchived=true",
   transactions: "/transactions",
+  plannedTransactions: "/planned-transactions",
   plannedQueue: "/planned-transactions/queue",
   financeSummary: (month: string) =>
     `/finance/summary?month=${encodeURIComponent(month)}`,
@@ -1410,7 +1411,7 @@ export const api = {
     }),
 
   getPlannedTransactions: () =>
-    request<PlannedTransaction[]>("/planned-transactions"),
+    request<PlannedTransaction[]>(apiPaths.plannedTransactions),
 
   getPlannedQueue: () => request<PlannedQueueItem[]>(apiPaths.plannedQueue),
 

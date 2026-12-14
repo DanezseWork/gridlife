@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Trash2 } from "lucide-react";
+import { ChevronDown, Trash2 } from "lucide-react";
 import {
   computeExpenseBudgetWarnings,
   ExpenseBudgetPicker,
@@ -48,7 +48,7 @@ interface EditTransactionSheetProps {
       toWalletId: string | null;
     },
   ) => Promise<void>;
-  onDelete: (txId: string) => Promise<void>;
+  onDelete: (txId: string) => Promise<void> | void;
 }
 
 function EditTransactionFormBody({
@@ -93,9 +93,10 @@ function EditTransactionFormBody({
   );
   const [excludeFromFlex, setExcludeFromFlex] = useState(tx.excludeFromFlex);
   const [isAdjustment, setIsAdjustment] = useState(tx.isAdjustment);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [moreOptionsOpen, setMoreOptionsOpen] = useState(
+    tx.excludeFromFlex || tx.isAdjustment,
+  );
   const [submitting, setSubmitting] = useState(false);
-  const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const fromWallet = useMemo(
@@ -209,7 +210,6 @@ function EditTransactionFormBody({
     date !== "" &&
     !isFutureDate &&
     !submitting &&
-    !deleting &&
     !(type === "expense" && !fromWalletId) &&
     !(type === "income" && !toWalletId) &&
     !(
@@ -252,20 +252,10 @@ function EditTransactionFormBody({
     }
   }
 
-  async function handleDelete() {
-    if (deleting || submitting) return;
-    setDeleting(true);
-    setError(null);
-    try {
-      await onDelete(tx.id);
-      onClose();
-    } catch (err) {
-      setError(
-        err instanceof ApiError ? err.message : "Could not delete transaction",
-      );
-    } finally {
-      setDeleting(false);
-    }
+  function handleDelete() {
+    if (submitting) return;
+    onClose();
+    void onDelete(tx.id);
   }
 
   return (
@@ -284,10 +274,10 @@ function EditTransactionFormBody({
               }
             }}
             className={cn(
-              "min-h-10 flex-1 rounded-lg border px-2 py-1.5 text-xs capitalize transition-colors sm:text-sm",
+              "min-h-11 flex-1 rounded-xl border px-2 py-1.5 text-xs capitalize transition-colors sm:text-sm",
               type === option
                 ? "chip-active"
-                : "border-[var(--color-border)] opacity-70 hover:bg-[var(--color-surface-subtle)] hover:opacity-100",
+                : "border-[var(--color-border)] opacity-75 hover:bg-[var(--color-surface-subtle)] hover:opacity-100",
             )}
           >
             {option}
@@ -422,48 +412,77 @@ function EditTransactionFormBody({
         />
       </div>
 
-      {type === "expense" && (
-        <div
-          className="flex items-center justify-between gap-3 rounded-xl px-3 py-2.5"
-          style={{
-            background: "var(--color-surface-subtle)",
-            border: "1px solid var(--color-border)",
-          }}
-        >
-          <div className="min-w-0">
-            <p className="text-xs font-medium sm:text-sm">
-              Exclude from spending budget
-            </p>
-            <p className="text-[11px] opacity-55">
-              One-off cost not counted this period
-            </p>
-          </div>
-          <ToggleSwitch
-            checked={excludeFromFlex}
-            onCheckedChange={setExcludeFromFlex}
-            aria-label="Exclude from spending budget"
-          />
-        </div>
-      )}
-
       <div
-        className="flex items-center justify-between gap-3 rounded-xl px-3 py-2.5"
-        style={{
-          background: "var(--color-surface-subtle)",
-          border: "1px solid var(--color-border)",
-        }}
+        className="rounded-2xl border"
+        style={{ borderColor: "var(--color-border)" }}
       >
-        <div className="min-w-0">
-          <p className="text-xs font-medium sm:text-sm">Balance adjustment</p>
-          <p className="text-[11px] opacity-55">
-            Excluded from income, spending, and cash-flow totals
-          </p>
-        </div>
-        <ToggleSwitch
-          checked={isAdjustment}
-          onCheckedChange={setIsAdjustment}
-          aria-label="Mark as balance adjustment"
-        />
+        <button
+          type="button"
+          aria-expanded={moreOptionsOpen}
+          onClick={() => setMoreOptionsOpen((v) => !v)}
+          className="flex min-h-11 w-full items-center justify-between gap-2 px-3.5 py-2 text-left text-xs font-medium opacity-75 hover:opacity-100 sm:text-sm"
+        >
+          <span>More options</span>
+          <ChevronDown
+            className={cn(
+              "h-4 w-4 transition-transform",
+              moreOptionsOpen && "rotate-180",
+            )}
+          />
+        </button>
+
+        {moreOptionsOpen && (
+          <div
+            className="space-y-2.5 border-t p-3"
+            style={{ borderColor: "var(--color-border)" }}
+          >
+            {type === "expense" && (
+              <div
+                className="flex items-center justify-between gap-3 rounded-xl px-3 py-2.5"
+                style={{
+                  background: "var(--color-surface-subtle)",
+                  border: "1px solid var(--color-border)",
+                }}
+              >
+                <div className="min-w-0">
+                  <p className="text-xs font-medium sm:text-sm">
+                    Exclude from spending budget
+                  </p>
+                  <p className="text-[11px] opacity-60">
+                    One-off cost not counted this period
+                  </p>
+                </div>
+                <ToggleSwitch
+                  checked={excludeFromFlex}
+                  onCheckedChange={setExcludeFromFlex}
+                  aria-label="Exclude from spending budget"
+                />
+              </div>
+            )}
+
+            <div
+              className="flex items-center justify-between gap-3 rounded-xl px-3 py-2.5"
+              style={{
+                background: "var(--color-surface-subtle)",
+                border: "1px solid var(--color-border)",
+              }}
+            >
+              <div className="min-w-0">
+                <p className="text-xs font-medium sm:text-sm">
+                  Balance adjustment
+                </p>
+                <p className="text-[11px] opacity-60">
+                  Excluded from income, spending, and cash-flow totals
+                </p>
+              </div>
+              <ToggleSwitch
+                checked={isAdjustment}
+                onCheckedChange={setIsAdjustment}
+                aria-label="Mark as balance adjustment"
+              />
+            </div>
+          </div>
+        )}
       </div>
 
       {isFutureDate && (
@@ -487,48 +506,20 @@ function EditTransactionFormBody({
         {submitting ? "Saving…" : "Save changes"}
       </Button>
 
-      <div className="space-y-2 border-t border-[var(--color-border)] pt-3">
-        {confirmDelete ? (
-          <div className="space-y-2.5">
-            <p className="text-center text-xs opacity-65 sm:text-sm">
-              Delete this transaction? This can&apos;t be undone.
-            </p>
-            <div className="flex gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                disabled={deleting}
-                onClick={() => setConfirmDelete(false)}
-                className="min-h-10 flex-1"
-              >
-                Cancel
-              </Button>
-              <button
-                type="button"
-                disabled={deleting}
-                onClick={() => void handleDelete()}
-                className="min-h-10 flex-1 rounded-lg text-sm font-medium text-white transition-opacity disabled:opacity-50"
-                style={{ background: "var(--color-expense)" }}
-              >
-                {deleting ? "Deleting…" : "Delete"}
-              </button>
-            </div>
-          </div>
-        ) : (
-          <button
-            type="button"
-            disabled={submitting || deleting}
-            onClick={() => setConfirmDelete(true)}
-            className="flex min-h-10 w-full items-center justify-center gap-2 rounded-lg border text-xs text-[var(--color-expense)] transition-colors hover:opacity-85 sm:text-sm"
-            style={{
-              borderColor:
-                "color-mix(in srgb, var(--color-expense) 35%, transparent)",
-            }}
-          >
-            <Trash2 className="h-4 w-4" />
-            Delete transaction
-          </button>
-        )}
+      <div className="border-t border-[var(--color-border)] pt-3">
+        <button
+          type="button"
+          disabled={submitting}
+          onClick={handleDelete}
+          className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border text-xs text-[var(--color-expense)] transition-colors hover:opacity-85 sm:text-sm"
+          style={{
+            borderColor:
+              "color-mix(in srgb, var(--color-expense) 35%, transparent)",
+          }}
+        >
+          <Trash2 className="h-4 w-4" />
+          Delete transaction
+        </button>
       </div>
     </form>
   );
@@ -554,11 +545,8 @@ export function EditTransactionSheet({
         if (!open) onClose();
       }}
     >
-      <SheetContent
-        side="bottom"
-        className="mx-auto max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-2xl border-[var(--color-border)] p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]"
-      >
-        <SheetHeader className="p-0">
+      <SheetContent side="responsive" size="lg">
+        <SheetHeader>
           <SheetTitle>Edit transaction</SheetTitle>
         </SheetHeader>
         {transaction && (

@@ -40,6 +40,7 @@ export function DataPrefetch() {
       api.getWallets().catch(ignore);
       api.getBudgets().catch(ignore);
       api.getTransactions().catch(ignore);
+      api.getPlannedTransactions().catch(ignore);
       api.getPlannedQueue().catch(ignore);
       api.getFinanceSummary(todayKey.slice(0, 7)).catch(ignore);
       api.getStudyOverview().catch(ignore);

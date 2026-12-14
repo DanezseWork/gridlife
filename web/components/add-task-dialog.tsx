@@ -199,8 +199,8 @@ function AddTaskDialogBody({
             type="button"
             onClick={() => handleSelectMode(option)}
             className={cn(
-              "rounded-lg py-2 text-sm font-medium capitalize transition-colors",
-              mode === option ? "btn-accent" : "opacity-60 hover:opacity-90",
+              "min-h-11 rounded-lg py-2 text-sm font-medium capitalize transition-colors",
+              mode === option ? "btn-accent" : "opacity-65 hover:opacity-95",
             )}
           >
             {option}
@@ -218,6 +218,7 @@ function AddTaskDialogBody({
               onChange={(e) => setTitle(e.target.value)}
               placeholder="What needs doing?"
               autoFocus
+              className="min-h-11"
             />
           </div>
 
@@ -230,10 +231,10 @@ function AddTaskDialogBody({
                   type="button"
                   onClick={() => setKind(option)}
                   className={cn(
-                    "min-h-8 flex-1 rounded-lg border px-2.5 py-1.5 text-xs capitalize transition-colors",
+                    "min-h-11 flex-1 rounded-xl border px-2.5 py-1.5 text-xs capitalize transition-colors",
                     kind === option
                       ? "chip-active"
-                      : "border-[var(--color-border)] opacity-70 hover:opacity-100",
+                      : "border-[var(--color-border)] opacity-75 hover:opacity-100",
                   )}
                 >
                   {option}
@@ -250,10 +251,10 @@ function AddTaskDialogBody({
                   type="button"
                   onClick={() => setArea(null)}
                   className={cn(
-                    "min-h-8 rounded-lg border px-2.5 py-1 text-xs transition-colors",
+                    "min-h-11 rounded-xl border px-3 py-1 text-xs transition-colors",
                     area === null
                       ? "chip-active"
-                      : "border-[var(--color-border)] opacity-70 hover:opacity-100",
+                      : "border-[var(--color-border)] opacity-75 hover:opacity-100",
                   )}
                 >
                   None
@@ -264,10 +265,10 @@ function AddTaskDialogBody({
                     type="button"
                     onClick={() => setArea(item.slug)}
                     className={cn(
-                      "min-h-8 rounded-lg border px-2.5 py-1 text-xs transition-colors",
+                      "min-h-11 rounded-xl border px-3 py-1 text-xs transition-colors",
                       area === item.slug
                         ? "chip-active"
-                        : "border-[var(--color-border)] opacity-70 hover:opacity-100",
+                        : "border-[var(--color-border)] opacity-75 hover:opacity-100",
                     )}
                   >
                     {item.name}
@@ -284,13 +285,14 @@ function AddTaskDialogBody({
               value={details}
               onChange={(e) => setDetails(e.target.value)}
               placeholder="Notes or context"
+              className="min-h-11"
             />
           </div>
 
           <button
             type="submit"
             disabled={!title.trim() || submitting}
-            className="btn-accent w-full rounded-lg py-2.5 text-sm font-medium disabled:opacity-40"
+            className="btn-accent min-h-11 w-full rounded-xl text-sm font-medium disabled:opacity-40"
           >
             {submitting ? "Adding…" : "Add task"}
           </button>
@@ -335,7 +337,7 @@ function AddTaskDialogBody({
             type="button"
             disabled={!selectedHabitId || submitting || habits.length === 0}
             onClick={() => void handleSubmitHabit()}
-            className="btn-accent w-full rounded-lg py-2.5 text-sm font-medium disabled:opacity-40"
+            className="btn-accent min-h-11 w-full rounded-xl text-sm font-medium disabled:opacity-40"
           >
             {submitting ? "Adding…" : "Add habit"}
           </button>

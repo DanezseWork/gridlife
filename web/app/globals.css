@@ -18,7 +18,7 @@
   --color-secondary: var(--color-surface-subtle);
   --color-secondary-foreground: var(--color-inverse);
   --color-muted: var(--color-surface-subtle);
-  --color-muted-foreground: color-mix(in srgb, var(--color-inverse) 58%, transparent);
+  --color-muted-foreground: color-mix(in srgb, var(--color-inverse) 68%, transparent);
   --color-destructive: var(--color-expense);
   --color-border: var(--color-border);
   --color-input: var(--color-border);
@@ -62,7 +62,7 @@
   --color-accent-surface: rgba(0, 0, 0, 0.07);
   --color-border: rgba(0, 0, 0, 0.1);
   --color-income: #15803d;
-  --color-warning: #d97706;
+  --color-warning: #b45309;
   --color-expense: #dc2626;
   --color-chart-1: #111113;
   --color-chart-2: #059669;
@@ -94,6 +94,16 @@
   select,
   textarea {
     accent-color: var(--color-accent);
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
   }
 }
 

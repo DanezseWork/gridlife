@@ -251,7 +251,22 @@ export function AddHabitDialog({
           <DialogTitle>{isEditing ? "Edit habit" : "New habit"}</DialogTitle>
         </DialogHeader>
 
-        <div className="space-y-5">
+        <div className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="habit-name">Name</Label>
+            <Input
+              id="habit-name"
+              value={form.name}
+              onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+              placeholder="Walk around the block"
+              autoFocus={!isEditing}
+              className="min-h-11 border-[var(--color-border)] bg-transparent sm:min-h-12"
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void handleSubmit();
+              }}
+            />
+          </div>
+
           <div
             className="flex items-center gap-3 rounded-xl p-3"
             style={{
@@ -271,32 +286,18 @@ export function AddHabitDialog({
               })}
             </div>
             <div className="min-w-0">
-              <p className="truncate font-medium">
+              <p className="font-medium break-words">
                 {form.name.trim() || "Habit name"}
               </p>
               <div className="mt-1 flex flex-wrap items-center gap-2">
                 <HabitFrequencyBadge habit={previewHabit} variant="full" />
-                <p className="text-xs opacity-50">
+                <p className="text-xs opacity-60">
                   {form.targetCount === 1
                     ? "1 tap to complete"
                     : `${form.targetCount} taps to complete`}
                 </p>
               </div>
             </div>
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="habit-name">Name</Label>
-            <Input
-              id="habit-name"
-              value={form.name}
-              onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-              placeholder="Walk around the block"
-              className="min-h-11 border-[var(--color-border)] bg-transparent sm:min-h-12"
-              onKeyDown={(e) => {
-                if (e.key === "Enter") void handleSubmit();
-              }}
-            />
           </div>
 
           <HabitScheduleFields
@@ -368,7 +369,7 @@ export function AddHabitDialog({
                     targetCount: Math.max(1, f.targetCount - 1),
                   }))
                 }
-                className="flex h-10 w-10 items-center justify-center rounded-xl disabled:opacity-30"
+                className="flex h-11 w-11 items-center justify-center rounded-xl disabled:opacity-30"
                 style={{
                   background: "var(--color-surface-subtle)",
                   border: "1px solid var(--color-border)",
@@ -389,7 +390,7 @@ export function AddHabitDialog({
                     targetCount: Math.min(10, f.targetCount + 1),
                   }))
                 }
-                className="flex h-10 w-10 items-center justify-center rounded-xl disabled:opacity-30"
+                className="flex h-11 w-11 items-center justify-center rounded-xl disabled:opacity-30"
                 style={{
                   background: "var(--color-surface-subtle)",
                   border: "1px solid var(--color-border)",

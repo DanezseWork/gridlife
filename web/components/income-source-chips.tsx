@@ -98,7 +98,7 @@ export function IncomeSourceChips({
             type="button"
             onClick={() => onChange(source.slug)}
             className={cn(
-              "min-h-9 rounded-lg border px-3 py-1.5 text-xs transition-colors sm:text-sm",
+              "min-h-11 rounded-xl border px-3 py-1.5 text-xs transition-colors sm:text-sm",
               value === source.slug
                 ? "chip-active"
                 : "border-[var(--color-border)] opacity-75 hover:bg-[var(--color-surface-subtle)] hover:opacity-100",
@@ -115,7 +115,7 @@ export function IncomeSourceChips({
               setError(null);
               setAdding(true);
             }}
-            className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-dashed border-[var(--color-border)] px-2.5 py-1.5 text-xs opacity-70 transition-colors hover:bg-[var(--color-surface-subtle)] hover:opacity-100 sm:text-sm"
+            className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-dashed border-[var(--color-border)] px-3 py-1.5 text-xs opacity-75 transition-colors hover:bg-[var(--color-surface-subtle)] hover:opacity-100 sm:text-sm"
           >
             <Plus className="h-3.5 w-3.5" />
             New source
@@ -146,7 +146,7 @@ export function IncomeSourceChips({
             variant="accent"
             disabled={!newName.trim() || saving}
             onClick={() => void handleCreateSource()}
-            className="h-9 px-3 text-xs"
+            className="h-11 px-3 text-xs"
           >
             <Check className="mr-1 h-3.5 w-3.5" />
             Add
@@ -160,7 +160,7 @@ export function IncomeSourceChips({
               setNewName("");
               setError(null);
             }}
-            className="h-9 px-2.5 text-xs"
+            className="h-11 px-3 text-xs"
           >
             <X className="h-3.5 w-3.5" />
           </Button>

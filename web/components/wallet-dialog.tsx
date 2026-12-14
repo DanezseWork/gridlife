@@ -276,6 +276,7 @@ export function WalletDialog({
               value={form.name}
               onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
               placeholder="Emergency fund"
+              autoFocus={!isEditing}
               className="min-h-11 border-[var(--color-border)] bg-transparent sm:min-h-12"
               onKeyDown={(e) => {
                 if (e.key === "Enter") void handleSubmit();
@@ -335,6 +336,7 @@ export function WalletDialog({
               <Input
                 id="wallet-initial"
                 type="number"
+                inputMode="decimal"
                 step="0.01"
                 value={form.initialAmount}
                 onChange={(e) =>
@@ -376,7 +378,7 @@ export function WalletDialog({
                       note: "",
                     })
                   }
-                  className="min-h-10 w-full gap-2 text-xs sm:text-sm"
+                  className="min-h-11 w-full gap-2 text-xs sm:text-sm"
                 >
                   <Scale className="h-4 w-4" />
                   Adjust balance
@@ -411,6 +413,7 @@ export function WalletDialog({
                     <Input
                       id="wallet-target-balance"
                       type="number"
+                      inputMode="decimal"
                       step="0.01"
                       value={activeAdjust.targetBalance}
                       onChange={(e) =>
@@ -483,7 +486,7 @@ export function WalletDialog({
                       ) === 0
                     }
                     onClick={() => void handleApplyAdjustment()}
-                    className="min-h-10 w-full text-xs sm:text-sm"
+                    className="min-h-11 w-full text-xs sm:text-sm"
                   >
                     {adjusting ? "Applying…" : "Apply adjustment"}
                   </Button>

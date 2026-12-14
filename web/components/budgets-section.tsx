@@ -2,13 +2,13 @@
 
 import { createElement, useState } from "react";
 import Link from "next/link";
-import { ArchiveRestore, ChevronDown, Plus, Settings } from "lucide-react";
+import { ArchiveRestore, AlertTriangle, ChevronDown, Plus, Settings } from "lucide-react";
 import {
   budgetBarColor,
   formatBudgetWindowLabel,
 } from "@/components/budget-detail-sheet";
 import { HoloCard } from "@/components/holo-card";
-import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import type {
   BudgetItem,
   BudgetStatus,
@@ -84,7 +84,7 @@ export function BudgetsSection({
             <button
               type="button"
               onClick={() => setArchivedOpen((open) => !open)}
-              className="rounded-lg px-2 py-1 text-xs opacity-60 transition-opacity hover:opacity-100"
+              className="min-h-11 rounded-xl px-2.5 text-xs opacity-65 transition-opacity hover:opacity-100"
             >
               {archivedOpen
                 ? "Hide archived"
@@ -94,7 +94,7 @@ export function BudgetsSection({
           <button
             type="button"
             onClick={onNewBudget}
-            className="inline-flex min-h-8 items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors hover:bg-[var(--color-surface-subtle)]"
+            className="inline-flex min-h-11 items-center gap-1 rounded-xl border px-3 text-xs font-medium transition-colors hover:bg-[var(--color-surface-subtle)]"
             style={{ borderColor: "var(--color-border)" }}
           >
             <Plus className="h-3.5 w-3.5" />
@@ -112,8 +112,34 @@ export function BudgetsSection({
           className="w-full space-y-2 text-left"
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium opacity-65 sm:text-sm">
-              Spending this period
+            <span className="flex items-center gap-1.5 text-xs font-medium opacity-70 sm:text-sm">
+              <span>Spending this period</span>
+              {flexStatus === "over" && (
+                <span
+                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase"
+                  style={{
+                    color: "var(--color-expense)",
+                    background:
+                      "color-mix(in srgb, var(--color-expense) 14%, transparent)",
+                  }}
+                >
+                  <AlertTriangle aria-hidden className="h-3 w-3" />
+                  Over
+                </span>
+              )}
+              {flexStatus === "warning" && (
+                <span
+                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase"
+                  style={{
+                    color: "var(--color-warning)",
+                    background:
+                      "color-mix(in srgb, var(--color-warning) 14%, transparent)",
+                  }}
+                >
+                  <AlertTriangle aria-hidden className="h-3 w-3" />
+                  Near limit
+                </span>
+              )}
             </span>
             <ChevronDown
               className={cn(
@@ -183,8 +209,8 @@ export function BudgetsSection({
                 : "Spending period disabled"}
             </span>
             <Link
-              href="/settings"
-              className="inline-flex min-h-8 items-center gap-1 rounded-lg border px-2.5 py-1 font-medium transition-colors hover:bg-[var(--color-surface-subtle)]"
+              href="/settings?section=money"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border px-3 py-1 font-medium transition-colors hover:bg-[var(--color-surface-subtle)]"
               style={{ borderColor: "var(--color-border)" }}
             >
               <Settings className="h-3.5 w-3.5" />
@@ -196,25 +222,13 @@ export function BudgetsSection({
 
       {/* Layered category & one-off budgets */}
       {budgets.length === 0 ? (
-        <div
-          className="flex flex-col items-center justify-between gap-2.5 rounded-2xl px-4 py-4 text-center sm:flex-row sm:text-left"
-          style={{
-            background: "var(--color-surface)",
-            border: "1px dashed var(--color-border)",
-          }}
-        >
-          <p className="text-xs opacity-65 sm:text-sm">
-            Track category limits or one-off budgets for trips and events.
-          </p>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={onNewBudget}
-            className="min-h-9 shrink-0 text-xs"
-          >
-            Create a budget
-          </Button>
-        </div>
+        <EmptyState
+          compact
+          title="No budgets yet"
+          description="Track category limits or one-off budgets for trips and events."
+          actionLabel="Create a budget"
+          onAction={onNewBudget}
+        />
       ) : (
         <div
           className="divide-y divide-[var(--color-border)] overflow-hidden rounded-2xl"
@@ -248,9 +262,35 @@ export function BudgetsSection({
                         style: { color: readableColor },
                       })}
                     </span>
-                    <span className="truncate text-sm font-medium">
+                    <span className="font-medium break-words">
                       {budget.name}
                     </span>
+                    {budget.status === "over" && (
+                      <span
+                        className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase"
+                        style={{
+                          color: "var(--color-expense)",
+                          background:
+                            "color-mix(in srgb, var(--color-expense) 14%, transparent)",
+                        }}
+                      >
+                        <AlertTriangle aria-hidden className="h-3 w-3" />
+                        Over
+                      </span>
+                    )}
+                    {budget.status === "warning" && (
+                      <span
+                        className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase"
+                        style={{
+                          color: "var(--color-warning)",
+                          background:
+                            "color-mix(in srgb, var(--color-warning) 14%, transparent)",
+                        }}
+                      >
+                        <AlertTriangle aria-hidden className="h-3 w-3" />
+                        Near
+                      </span>
+                    )}
                     {budget.ended && (
                       <span
                         className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide opacity-70"
@@ -341,7 +381,7 @@ export function BudgetsSection({
                   type="button"
                   disabled={restoringId === b.id}
                   onClick={() => void handleQuickRestore(b.id)}
-                  className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1 text-xs transition-colors hover:bg-[var(--color-surface)] disabled:opacity-50"
+                  className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-xl border px-3 py-1 text-xs transition-colors hover:bg-[var(--color-surface)] disabled:opacity-50"
                   style={{ borderColor: "var(--color-border)" }}
                 >
                   <ArchiveRestore className="h-3.5 w-3.5" />
