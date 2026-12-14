@@ -195,7 +195,7 @@ export function HabitCalendarDialog({
               type="button"
               aria-label="Previous month"
               onClick={() => setViewMonth((m) => addMonths(m, -1))}
-              className="flex h-9 w-9 items-center justify-center rounded-lg opacity-60 transition-opacity hover:opacity-100"
+              className="flex h-11 w-11 items-center justify-center rounded-lg opacity-65 transition-opacity hover:opacity-100"
             >
               <ChevronLeft className="h-5 w-5" />
             </button>
@@ -204,7 +204,7 @@ export function HabitCalendarDialog({
               type="button"
               aria-label="Next month"
               onClick={() => setViewMonth((m) => addMonths(m, 1))}
-              className="flex h-9 w-9 items-center justify-center rounded-lg opacity-60 transition-opacity hover:opacity-100"
+              className="flex h-11 w-11 items-center justify-center rounded-lg opacity-65 transition-opacity hover:opacity-100"
             >
               <ChevronRight className="h-5 w-5" />
             </button>
@@ -277,6 +277,11 @@ export function HabitCalendarDialog({
               <button
                 type="button"
                 disabled={!todayProgress.due}
+                aria-label={
+                  todayProgress.completed
+                    ? `Reset ${habit.name} for today`
+                    : `Log progress for ${habit.name}`
+                }
                 onClick={() => onToggleDate(habit.id, todayKey)}
                 className={cn(
                   "flex h-12 w-12 items-center justify-center rounded-xl border-2 transition-transform active:scale-95 disabled:opacity-35",

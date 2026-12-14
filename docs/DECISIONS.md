@@ -6,6 +6,14 @@ Core constraint across the project: **runs completely on free tiers** (Supabase 
 
 ---
 
+### D20. Mobile UI uses lists + bottom sheets; charts one tap away (Dec 14, 2026)
+
+Streamlines every tab for a `390px` phone viewport without removing features or changing API/database contracts:
+- **Lead with the answer, progressive disclosure for the rest**: Today collapses saved check-ins, overdue queues, subtasks, and the month calendar behind compact disclosures; Habits keeps only the check/`+` action on the card row and moves the `Track` toggle and editor into the edit sheet so habit names never truncate; Finance splits into **Overview · Activity · Plan** so net worth, cash flow, budgets, and upcoming items come first while transaction history and the merged past+projected `"If nothing changes"` chart live one tap away.
+- **Lists + responsive bottom sheets**: Mobile uses `ListRow` rows (title, one secondary line, right-aligned value) instead of horizontal-scrolling tables, while `Dialog` and `Sheet` render as bottom sheets below `md` (`>= 44px` touch targets, `inputMode="decimal"` on numeric inputs) and centered dialogs on `md+`.
+- **Undo over confirm for reversible actions**: Completing/dropping tasks, deleting transactions, skipping expected occurrences, pausing planned rules, and archiving budgets execute optimistically with a 5-second **Undo** toast (`web/store/toast.ts`); two-step confirmations remain only for irreversible deletes (habits, wallets, decks, paused plans).
+- **Split Settings**: Settings presents seven independent sub-screens (**Appearance · Money · Income sources & categories · Task areas · Check-in fields · Study · Account**) that each save on their own while staying static-export compatible.
+
 ### D19. Budgets are computed limits layered under the flex budget, matched by category or explicit assignment (Dec 11, 2026)
 
 Lets the owner set as many category caps or one-off event/trip limits as needed without replacing the overall spending budget or introducing stored counters:

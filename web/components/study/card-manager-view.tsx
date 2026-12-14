@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { HoloCard } from "@/components/holo-card";
 import { ScanlineSkeleton } from "@/components/scanline-skeleton";
+import { EmptyState } from "@/components/ui/empty-state";
 import { MarkdownContent } from "@/components/study/markdown-content";
 import {
   Dialog,
@@ -254,13 +255,27 @@ export function CardManagerView({
           <ScanlineSkeleton className="h-28 rounded-2xl" />
         </div>
       ) : cards.length === 0 ? (
-        <HoloCard className="py-10 text-center">
-          <p className="text-sm opacity-60">
-            {query || filter !== "all"
-              ? "No cards match this filter."
-              : "No cards in this deck yet. Add one or import an Anki .txt / CSV file."}
-          </p>
-        </HoloCard>
+        <EmptyState
+          title={
+            query || filter !== "all"
+              ? "No cards match this filter"
+              : "No cards in this deck yet"
+          }
+          description={
+            query || filter !== "all"
+              ? "Try clearing your search or changing the status filter."
+              : "Add a card or import an Anki .txt / CSV file."
+          }
+          actionLabel={!query && filter === "all" ? "Add card" : undefined}
+          onAction={
+            !query && filter === "all"
+              ? () => {
+                  setEditingCard(null);
+                  setCardModalOpen(true);
+                }
+              : undefined
+          }
+        />
       ) : (
         <div className="space-y-2.5">
           {cards.map((card) => (

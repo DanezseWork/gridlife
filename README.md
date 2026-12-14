@@ -8,11 +8,17 @@ Gridlife is a mobile-first, self-hostable personal dashboard that unifies daily 
 
 ## Screenshots
 
-Screenshots live in [`docs/screenshots/`](docs/screenshots/README.md). To generate and add screenshots locally:
+Mobile-first dark-mode views (`390×844`) seeded with generic demo data (`demo@example.com`):
 
-1. Start local Postgres and seed the fake demo dataset (`npm run prisma:seed` in `api/`).
-2. Run both `api` and `web` (optionally with `NEXT_PUBLIC_DEMO_MODE=true` in `web/.env.local`).
-3. Capture mobile (`390×844`) and desktop (`1440×900`) views in Dark and Light mode using the filenames listed in [`docs/screenshots/README.md`](docs/screenshots/README.md), then embed them here.
+| Today | Habits | Finance Overview | Finance Activity |
+| --- | --- | --- | --- |
+| ![Today](docs/screenshots/tasks-mobile-dark.png) | ![Habits](docs/screenshots/habits-mobile-dark.png) | ![Finance Overview](docs/screenshots/finance-overview-mobile-dark.png) | ![Finance Activity](docs/screenshots/finance-activity-mobile-dark.png) |
+
+| Finance Plan | New Transaction | Study | Settings |
+| --- | --- | --- | --- |
+| ![Finance Plan](docs/screenshots/finance-plan-mobile-dark.png) | ![New Transaction](docs/screenshots/finance-new-tx-mobile-dark.png) | ![Study](docs/screenshots/study-mobile-dark.png) | ![Settings](docs/screenshots/settings-mobile-dark.png) |
+
+See [`docs/screenshots/README.md`](docs/screenshots/README.md) for screenshot notes and privacy rules.
 
 ---
 

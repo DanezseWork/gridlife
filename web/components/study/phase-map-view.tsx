@@ -16,6 +16,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { HoloCard } from "@/components/holo-card";
+import { EmptyState } from "@/components/ui/empty-state";
 import { ProgressRing } from "@/components/study/progress-ring";
 import { SessionEditorDialog } from "@/components/study/session-editor-dialog";
 import { SessionContentImportDialog } from "@/components/study/session-import-dialog";
@@ -335,22 +336,15 @@ export function PhaseMapView({
       </HoloCard>
 
       {plan.phases.length === 0 ? (
-        <HoloCard className="py-10 text-center">
-          <p className="text-sm opacity-65">
-            No phases yet. Break this plan into ordered level phases.
-          </p>
-          <button
-            type="button"
-            onClick={() => {
-              setEditingPhase(null);
-              setPhaseDialogOpen(true);
-            }}
-            className="btn-accent mt-4 inline-flex min-h-10 items-center gap-1.5 rounded-xl px-4 text-sm font-medium"
-          >
-            <Plus className="h-4 w-4" />
-            Add Phase 1
-          </button>
-        </HoloCard>
+        <EmptyState
+          title="No phases yet"
+          description="Break this plan into ordered level phases."
+          actionLabel="Add Phase 1"
+          onAction={() => {
+            setEditingPhase(null);
+            setPhaseDialogOpen(true);
+          }}
+        />
       ) : (
         <div className="relative pl-5 sm:pl-7">
           <div

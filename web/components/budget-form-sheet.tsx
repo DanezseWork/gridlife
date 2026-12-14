@@ -166,6 +166,7 @@ function BudgetFormBody({
           onChange={(e) => setName(e.target.value)}
           placeholder="e.g. Food & Dining or Summer Trip"
           maxLength={80}
+          autoFocus={!budget}
           className="min-h-11"
         />
       </div>
@@ -403,11 +404,8 @@ export function BudgetFormSheet({
         if (!nextOpen) onClose();
       }}
     >
-      <SheetContent
-        side="bottom"
-        className="mx-auto max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-2xl border-[var(--color-border)] p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]"
-      >
-        <SheetHeader className="p-0">
+      <SheetContent side="responsive" size="lg">
+        <SheetHeader>
           <SheetTitle>{budget ? "Edit budget" : "New budget"}</SheetTitle>
         </SheetHeader>
         {open && (

@@ -95,7 +95,7 @@ export function TaskCalendar({
           type="button"
           aria-label="Previous month"
           onClick={() => onViewMonthChange(addMonths(viewMonth, -1))}
-          className="flex h-9 w-9 items-center justify-center rounded-lg opacity-60 transition-opacity hover:opacity-100"
+          className="flex h-11 w-11 items-center justify-center rounded-lg opacity-60 transition-opacity hover:opacity-100"
         >
           <ChevronLeft className="h-5 w-5" />
         </button>
@@ -104,7 +104,7 @@ export function TaskCalendar({
           type="button"
           aria-label="Next month"
           onClick={() => onViewMonthChange(addMonths(viewMonth, 1))}
-          className="flex h-9 w-9 items-center justify-center rounded-lg opacity-60 transition-opacity hover:opacity-100"
+          className="flex h-11 w-11 items-center justify-center rounded-lg opacity-60 transition-opacity hover:opacity-100"
         >
           <ChevronRight className="h-5 w-5" />
         </button>

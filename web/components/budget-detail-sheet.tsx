@@ -382,7 +382,7 @@ function BudgetDetailBody({
             variant="outline"
             disabled={loadingMore}
             onClick={() => void handleLoadTransactions(nextCursor)}
-            className="min-h-9 w-full text-xs"
+            className="min-h-11 w-full text-xs"
           >
             {loadingMore
               ? "Loading…"
@@ -456,11 +456,8 @@ export function BudgetDetailSheet({
         if (!open) onClose();
       }}
     >
-      <SheetContent
-        side="bottom"
-        className="mx-auto max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-2xl border-[var(--color-border)] p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]"
-      >
-        <SheetHeader className="p-0">
+      <SheetContent side="responsive" size="lg">
+        <SheetHeader>
           <SheetTitle>Budget details</SheetTitle>
         </SheetHeader>
         {budget && (

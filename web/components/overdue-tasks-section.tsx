@@ -1,15 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowRight, Check, X } from "lucide-react";
-import { TaskMetaChips } from "@/components/task-meta-chips";
+import { AlertCircle, ArrowRight, Check, ChevronDown, X } from "lucide-react";
 import type { Task } from "@/lib/api";
 import { parseDateKey } from "@/lib/dates";
-
-const inputStyle = {
-  background: "var(--color-surface-subtle)",
-  border: "1px solid var(--color-border)",
-};
+import { cn } from "@/lib/utils";
 
 function formatShortDueDate(dateKey: string): string {
   const date = parseDateKey(dateKey);
@@ -21,183 +16,158 @@ function formatShortDueDate(dateKey: string): string {
 
 interface OverdueTasksSectionProps {
   tasks: Task[];
-  onDone: (taskId: string) => Promise<void>;
+  onDone: (task: Task) => void;
   onMoveToToday: (taskId: string) => Promise<void>;
-  onDrop: (taskId: string, reason: string) => Promise<void>;
+  onMoveAllToToday: () => Promise<void>;
+  onDrop: (task: Task) => void;
 }
 
 export function OverdueTasksSection({
   tasks,
   onDone,
   onMoveToToday,
+  onMoveAllToToday,
   onDrop,
 }: OverdueTasksSectionProps) {
+  const [expanded, setExpanded] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [droppingId, setDroppingId] = useState<string | null>(null);
-  const [dropReason, setDropReason] = useState("");
+  const [movingAll, setMovingAll] = useState(false);
 
   if (tasks.length === 0) {
     return null;
   }
 
-  async function handleAction(taskId: string, fn: () => Promise<void>) {
+  async function handleMoveOne(taskId: string) {
     setBusyId(taskId);
     try {
-      await fn();
+      await onMoveToToday(taskId);
     } finally {
       setBusyId(null);
     }
   }
 
-  async function handleSubmitDrop(e: React.FormEvent, taskId: string) {
-    e.preventDefault();
-    const reason = dropReason.trim();
-    if (!reason) return;
-    await handleAction(taskId, async () => {
-      await onDrop(taskId, reason);
-      setDroppingId(null);
-      setDropReason("");
-    });
+  async function handleMoveAll() {
+    setMovingAll(true);
+    try {
+      await onMoveAllToToday();
+    } finally {
+      setMovingAll(false);
+    }
   }
 
   return (
-    <section className="mb-5 space-y-2.5">
-      <div className="flex items-center justify-between px-1">
-        <h2
-          className="text-xs font-semibold tracking-wide uppercase sm:text-sm"
-          style={{ color: "var(--color-expense)" }}
+    <section
+      className="app-card mb-4 overflow-hidden rounded-2xl"
+      style={{
+        borderColor:
+          "color-mix(in srgb, var(--color-expense) 38%, var(--color-border))",
+      }}
+    >
+      <div className="flex items-center justify-between gap-2 px-3 py-1.5 sm:px-4">
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          aria-expanded={expanded}
+          className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left"
         >
-          Overdue ({tasks.length})
-        </h2>
+          <AlertCircle
+            aria-hidden
+            className="h-4 w-4 shrink-0"
+            style={{ color: "var(--color-expense)" }}
+          />
+          <span
+            className="text-sm font-semibold"
+            style={{ color: "var(--color-expense)" }}
+          >
+            {tasks.length} overdue
+          </span>
+          <ChevronDown
+            aria-hidden
+            className={cn(
+              "h-4 w-4 shrink-0 opacity-60 transition-transform",
+              expanded && "rotate-180",
+            )}
+          />
+        </button>
+
+        <button
+          type="button"
+          disabled={movingAll}
+          onClick={() => void handleMoveAll()}
+          className="btn-accent-outline min-h-11 shrink-0 rounded-xl px-3 text-xs font-medium transition-colors disabled:opacity-45"
+        >
+          {movingAll ? "Moving…" : "Move all to today"}
+        </button>
       </div>
 
-      <div className="space-y-2.5">
-        {tasks.map((task) => {
-          const isBusy = busyId === task.id;
-          const isDropping = droppingId === task.id;
+      {expanded && (
+        <div
+          className="divide-y divide-[var(--color-border)] border-t"
+          style={{ borderColor: "var(--color-border)" }}
+        >
+          {tasks.map((task) => {
+            const isBusy = busyId === task.id || movingAll;
+            const metaParts = [
+              `Overdue · ${formatShortDueDate(task.date)}`,
+              task.area ? task.area.replace(/_/g, " ") : null,
+              task.kind !== "task" ? task.kind : null,
+            ].filter(Boolean);
 
-          return (
-            <article
-              key={task.id}
-              className="app-card space-y-2.5 rounded-2xl p-3.5 sm:p-4"
-              style={{
-                borderColor:
-                  "color-mix(in srgb, var(--color-expense) 35%, var(--color-border))",
-              }}
-            >
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span
-                      className="rounded-md px-1.5 py-0.5 font-data text-[10px] font-medium sm:text-[11px]"
-                      style={{
-                        color: "var(--color-expense)",
-                        background:
-                          "color-mix(in srgb, var(--color-expense) 13%, transparent)",
-                      }}
-                    >
-                      Due {formatShortDueDate(task.date)}
-                    </span>
-                    <TaskMetaChips
-                      kind={task.kind}
-                      area={task.area}
-                      status={task.status}
-                    />
-                  </div>
-                  <h3 className="text-sm font-medium sm:text-base">
+            return (
+              <div
+                key={task.id}
+                className="flex items-center gap-2 px-3.5 py-2 sm:px-4"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium leading-snug break-words">
                     {task.title}
-                  </h3>
-                  {task.details && (
-                    <p className="text-xs opacity-55">{task.details}</p>
-                  )}
+                  </p>
+                  <p className="mt-0.5 text-xs opacity-65">
+                    {metaParts.join(" · ")}
+                  </p>
                 </div>
 
-                <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                <div className="flex shrink-0 items-center">
                   <button
                     type="button"
                     disabled={isBusy}
-                    onClick={() =>
-                      void handleAction(task.id, () => onDone(task.id))
-                    }
-                    className="btn-accent inline-flex min-h-8 items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium active:scale-95 disabled:opacity-40"
+                    aria-label={`Mark ${task.title} done`}
+                    title="Done"
+                    onClick={() => onDone(task)}
+                    className="flex h-11 w-11 items-center justify-center rounded-xl transition-transform hover:bg-[var(--color-surface-subtle)] active:scale-95 disabled:opacity-40"
+                    style={{ color: "var(--color-income)" }}
                   >
-                    <Check className="h-3.5 w-3.5" strokeWidth={2.5} />
-                    Done
+                    <Check className="h-4 w-4" strokeWidth={2.5} />
                   </button>
 
                   <button
                     type="button"
                     disabled={isBusy}
-                    onClick={() =>
-                      void handleAction(task.id, () => onMoveToToday(task.id))
-                    }
-                    className="btn-accent-outline inline-flex min-h-8 items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium active:scale-95 disabled:opacity-40"
+                    aria-label={`Move ${task.title} to today`}
+                    title="Move to today"
+                    onClick={() => void handleMoveOne(task.id)}
+                    className="flex h-11 w-11 items-center justify-center rounded-xl transition-transform hover:bg-[var(--color-surface-subtle)] active:scale-95 disabled:opacity-40"
                   >
-                    <ArrowRight className="h-3.5 w-3.5" />
-                    Move to today
+                    <ArrowRight className="h-4 w-4" />
                   </button>
 
                   <button
                     type="button"
                     disabled={isBusy}
-                    onClick={() => {
-                      if (isDropping) {
-                        setDroppingId(null);
-                        setDropReason("");
-                      } else {
-                        setDroppingId(task.id);
-                        setDropReason("");
-                      }
-                    }}
-                    className="btn-accent-outline inline-flex min-h-8 items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs opacity-75 hover:opacity-100 active:scale-95 disabled:opacity-40"
+                    aria-label={`Drop ${task.title}`}
+                    title="Drop"
+                    onClick={() => onDrop(task)}
+                    className="flex h-11 w-11 items-center justify-center rounded-xl opacity-75 transition-transform hover:bg-[var(--color-surface-subtle)] hover:opacity-100 active:scale-95 disabled:opacity-40"
+                    style={{ color: "var(--color-expense)" }}
                   >
-                    <X className="h-3.5 w-3.5" />
-                    Drop
+                    <X className="h-4 w-4" />
                   </button>
                 </div>
               </div>
-
-              {isDropping && (
-                <form
-                  onSubmit={(e) => void handleSubmitDrop(e, task.id)}
-                  className="flex flex-col gap-2 border-t pt-2.5 sm:flex-row"
-                  style={{ borderColor: "var(--color-border)" }}
-                >
-                  <input
-                    type="text"
-                    autoFocus
-                    required
-                    value={dropReason}
-                    onChange={(e) => setDropReason(e.target.value)}
-                    placeholder="One-line reason for dropping…"
-                    className="min-h-9 min-w-0 flex-1 rounded-lg px-2.5 py-1.5 text-xs sm:text-sm"
-                    style={inputStyle}
-                  />
-                  <div className="flex shrink-0 gap-1.5">
-                    <button
-                      type="submit"
-                      disabled={!dropReason.trim() || isBusy}
-                      className="btn-accent min-h-9 flex-1 rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-40 sm:flex-none"
-                    >
-                      Confirm drop
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDroppingId(null);
-                        setDropReason("");
-                      }}
-                      className="btn-accent-outline min-h-9 rounded-lg px-2.5 py-1.5 text-xs opacity-70"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </form>
-              )}
-            </article>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      )}
     </section>
   );
 }

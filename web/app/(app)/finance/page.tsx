@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
-import { Plus } from "lucide-react";
+import { Plus, Wallet as WalletIcon } from "lucide-react";
+import { BalanceTimelineChart } from "@/components/balance-timeline-chart";
 import { BudgetDetailSheet } from "@/components/budget-detail-sheet";
 import {
   BudgetFormSheet,
@@ -11,32 +12,16 @@ import {
 import { BudgetsSection } from "@/components/budgets-section";
 import { CashFlowCard } from "@/components/cash-flow-card";
 import { EditTransactionSheet } from "@/components/edit-transaction-sheet";
-import {
-  computeExpenseBudgetWarnings,
-  ExpenseBudgetPicker,
-} from "@/components/expense-budget-picker";
-import { HoloCard } from "@/components/holo-card";
-import { IncomeSourceChips } from "@/components/income-source-chips";
-import { NetworkChart } from "@/components/network-chart";
-import { NetworkPredictionChart } from "@/components/network-prediction-chart";
 import { NetworkTotals } from "@/components/network-totals";
+import { NewTransactionSheet } from "@/components/new-transaction-sheet";
 import { PageContainer } from "@/components/page-container";
-import { PlannedQueueTable } from "@/components/planned-queue-table";
+import { PlannedList } from "@/components/planned-list";
 import { ScanlineSkeleton } from "@/components/scanline-skeleton";
-import { ScheduleFields } from "@/components/schedule-fields";
-import { SelectPicker } from "@/components/select-picker";
-import { ToggleSwitch } from "@/components/toggle-switch";
-import { TransactionsTable } from "@/components/transactions-table";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { TransactionsList } from "@/components/transactions-list";
+import { UpcomingSection } from "@/components/upcoming-section";
 import { WalletDialog } from "@/components/wallet-dialog";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import {
   api,
   ApiError,
@@ -46,28 +31,34 @@ import {
   type BudgetsOverview,
   type Category,
   type FinanceSummary,
+  type PlannedFrequency,
   type PlannedQueueItem,
+  type PlannedTransaction,
   type Transaction,
+  type User,
   type Wallet,
 } from "@/lib/api";
 import { getReadableItemColor } from "@/lib/color-utils";
 import { formatMoney, resolveCurrency } from "@/lib/currencies";
-import { getTodayKey, getTomorrowKey, parseDateKey } from "@/lib/dates";
+import { getTodayKey, parseDateKey } from "@/lib/dates";
 import { nextHabitColor } from "@/lib/habit-colors";
 import { cn } from "@/lib/utils";
 import { getWalletIconComponent } from "@/lib/wallet-icons";
 import { useThemeStore } from "@/store/theme";
+import { showToast } from "@/store/toast";
+
+type FinanceSegment = "overview" | "activity" | "plan";
 
 function formatTodayLabel(): string {
   const date = parseDateKey(getTodayKey());
   return date.toLocaleDateString(undefined, {
-    weekday: "long",
+    weekday: "short",
     month: "short",
     day: "numeric",
   });
 }
 
-function WalletGrid({
+function WalletsChipStrip({
   wallets,
   onAddWallet,
   onEditWallet,
@@ -79,65 +70,75 @@ function WalletGrid({
   const mode = useThemeStore((state) => state.mode);
 
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-1 xl:grid-cols-2">
-      {wallets.map((wallet) => {
-        const Icon = getWalletIconComponent(wallet.icon);
-        const walletCurrency = resolveCurrency(wallet.currency);
-        const displayColor = getReadableItemColor(wallet.color, mode);
-        const isNegative = Number(wallet.balance) < 0;
+    <section className="space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-sm font-medium opacity-65 sm:text-base">Wallets</h2>
+        <span className="font-data text-xs opacity-50">{wallets.length}</span>
+      </div>
 
-        return (
-          <button
-            key={wallet.id}
-            type="button"
-            onClick={() => onEditWallet(wallet)}
-            className="group text-left transition-transform active:scale-[0.99]"
-          >
-            <HoloCard className="min-h-[120px] min-w-0 transition-colors group-hover:border-[color-mix(in_srgb,var(--color-inverse)_24%,transparent)]">
-              <div className="space-y-2.5">
-                <div className="flex items-center gap-2.5">
-                  <div
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
-                    style={{
-                      background: `color-mix(in srgb, ${displayColor} 15%, transparent)`,
-                    }}
-                  >
-                    <Icon className="h-4 w-4" style={{ color: displayColor }} />
-                  </div>
-                  <span className="min-w-0 break-words text-sm font-medium leading-snug opacity-80 sm:text-base">
-                    {wallet.name}
-                  </span>
-                </div>
-                <p
-                  className="font-data text-xl font-bold tabular-nums sm:text-2xl"
+      {wallets.length === 0 ? (
+        <EmptyState
+          compact
+          icon={WalletIcon}
+          title="No wallets yet"
+          description="Add a bank account, cash wallet, or card to track balances."
+          actionLabel="Add wallet"
+          onAction={onAddWallet}
+        />
+      ) : (
+        <div className="flex gap-2.5 overflow-x-auto pb-1">
+          {wallets.map((wallet) => {
+            const Icon = getWalletIconComponent(wallet.icon);
+            const walletCurrency = resolveCurrency(wallet.currency);
+            const displayColor = getReadableItemColor(wallet.color, mode);
+            const isNegative = Number(wallet.balance) < 0;
+
+            return (
+              <button
+                key={wallet.id}
+                type="button"
+                onClick={() => onEditWallet(wallet)}
+                className="app-card flex min-h-11 shrink-0 items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-left transition-colors hover:bg-[var(--color-surface-subtle)] active:scale-[0.99]"
+              >
+                <span
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl"
                   style={{
-                    color: isNegative
-                      ? "var(--color-expense)"
-                      : "var(--color-inverse)",
+                    background: `color-mix(in srgb, ${displayColor} 15%, transparent)`,
                   }}
                 >
-                  {formatMoney(wallet.balance, walletCurrency)}
-                </p>
-                <p className="text-xs opacity-50 sm:text-sm">{walletCurrency}</p>
-              </div>
-            </HoloCard>
+                  <Icon className="h-4 w-4" style={{ color: displayColor }} />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-xs font-medium opacity-75">
+                    {wallet.name}
+                  </p>
+                  <p
+                    className="font-data text-sm font-semibold tabular-nums"
+                    style={{
+                      color: isNegative
+                        ? "var(--color-expense)"
+                        : "var(--color-inverse)",
+                    }}
+                  >
+                    {formatMoney(wallet.balance, walletCurrency)}
+                  </p>
+                </div>
+              </button>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={onAddWallet}
+            aria-label="Add wallet"
+            className="btn-accent-ghost flex min-h-11 shrink-0 items-center gap-1.5 rounded-2xl px-4 text-xs font-medium"
+          >
+            <Plus className="h-4 w-4" strokeWidth={2.5} />
+            <span>Add</span>
           </button>
-        );
-      })}
-      <button
-        type="button"
-        onClick={onAddWallet}
-        className="btn-accent-ghost group flex min-h-[120px] flex-col items-center justify-center gap-2 rounded-2xl transition-colors sm:min-h-[140px]"
-      >
-        <span
-          className="flex h-10 w-10 items-center justify-center rounded-full transition-transform group-hover:scale-105"
-          style={{ background: "var(--color-accent-surface)" }}
-        >
-          <Plus className="h-5 w-5" strokeWidth={2.5} />
-        </span>
-        <span className="text-sm font-medium sm:text-base">Add Wallet</span>
-      </button>
-    </div>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -153,6 +154,7 @@ function hasCachedFinanceData(month: string): boolean {
 export default function FinancePage() {
   const currentMonth = getTodayKey().slice(0, 7);
 
+  const [segment, setSegment] = useState<FinanceSegment>("overview");
   const [wallets, setWallets] = useState<Wallet[]>(
     () => peekCached<Wallet[]>(apiPaths.wallets) ?? [],
   );
@@ -161,6 +163,12 @@ export default function FinancePage() {
   );
   const [plannedQueue, setPlannedQueue] = useState<PlannedQueueItem[]>(
     () => peekCached<PlannedQueueItem[]>(apiPaths.plannedQueue) ?? [],
+  );
+  const [plannedTransactions, setPlannedTransactions] = useState<
+    PlannedTransaction[]
+  >(
+    () =>
+      peekCached<PlannedTransaction[]>(apiPaths.plannedTransactions) ?? [],
   );
   const [financeSummary, setFinanceSummary] = useState<FinanceSummary | null>(
     () =>
@@ -176,11 +184,23 @@ export default function FinancePage() {
         peekCached<BudgetsOverview>(apiPaths.budgets) ??
         null,
     );
+  const [defaultSpendWallet, setDefaultSpendWallet] = useState<string | null>(
+    () => peekCached<User>(apiPaths.me)?.settings?.defaultSpendWallet ?? null,
+  );
   const [loading, setLoading] = useState(
     () => !hasCachedFinanceData(currentMonth),
   );
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [txDialogOpen, setTxDialogOpen] = useState(false);
+
+  const [pendingDeletedTxIds, setPendingDeletedTxIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [pendingSkippedKeys, setPendingSkippedKeys] = useState<Set<string>>(
+    () => new Set(),
+  );
+
+  const [txSheetOpen, setTxSheetOpen] = useState(false);
+  const [txDefaultRepeat, setTxDefaultRepeat] = useState(false);
   const [walletDialogOpen, setWalletDialogOpen] = useState(false);
   const [editingWallet, setEditingWallet] = useState<Wallet | null>(null);
   const [editingTransaction, setEditingTransaction] =
@@ -188,35 +208,6 @@ export default function FinancePage() {
   const [budgetFormOpen, setBudgetFormOpen] = useState(false);
   const [editingBudget, setEditingBudget] = useState<BudgetItem | null>(null);
   const [viewingBudgetId, setViewingBudgetId] = useState<string | null>(null);
-
-  const [txTiming, setTxTiming] = useState<"now" | "scheduled" | "recurring">(
-    "now",
-  );
-  const [txType, setTxType] = useState<"income" | "expense" | "transfer">(
-    "expense",
-  );
-  const [category, setCategory] = useState<string>("other");
-  const [selectedBudgetId, setSelectedBudgetId] = useState<string | null>(null);
-  const [autoPost, setAutoPost] = useState<boolean>(true);
-  const [excludeFromFlex, setExcludeFromFlex] = useState(false);
-  const [amount, setAmount] = useState("");
-  const [note, setNote] = useState("");
-  const [date, setDate] = useState(getTodayKey());
-  const [scheduledDate, setScheduledDate] = useState(getTomorrowKey());
-  const [frequency, setFrequency] = useState<"weekly" | "monthly" | "yearly">(
-    "monthly",
-  );
-  const [weeklyDays, setWeeklyDays] = useState<number[]>([1]);
-  const [monthlyDays, setMonthlyDays] = useState<number[]>([1]);
-  const [yearlyDays, setYearlyDays] = useState<
-    Array<{ month: number; day: number }>
-  >([{ month: 1, day: 1 }]);
-  const [recurringStartDate, setRecurringStartDate] = useState(getTodayKey());
-  const [recurringEndDate, setRecurringEndDate] = useState("");
-  const [fromWalletId, setFromWalletId] = useState("");
-  const [toWalletId, setToWalletId] = useState("");
-  const [overdraftConfirmOpen, setOverdraftConfirmOpen] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
 
   const loadData = useCallback(
     async (options?: { silent?: boolean }) => {
@@ -228,15 +219,17 @@ export default function FinancePage() {
       }
       setLoadError(null);
       try {
-        const [w, t, queue, summary, cats, bOverview] = await Promise.all([
-          api.getWallets(),
-          api.getTransactions(),
-          api.getPlannedQueue(),
-          api.getFinanceSummary(month).catch(() => null),
-          api.getCategories().catch(() => [] as Category[]),
-          api.getBudgets(true).catch(() => null),
-        ]);
-        // Also keep apiPaths.budgets cache warm for Tasks check-in card
+        const [w, t, queue, rules, summary, cats, bOverview, me] =
+          await Promise.all([
+            api.getWallets(),
+            api.getTransactions(),
+            api.getPlannedQueue(),
+            api.getPlannedTransactions().catch(() => [] as PlannedTransaction[]),
+            api.getFinanceSummary(month).catch(() => null),
+            api.getCategories().catch(() => [] as Category[]),
+            api.getBudgets(true).catch(() => null),
+            api.getMe().catch(() => null),
+          ]);
         if (bOverview) {
           void api.getBudgets(false).catch(() => undefined);
           setBudgetsOverview(bOverview);
@@ -244,19 +237,21 @@ export default function FinancePage() {
         setWallets(w);
         setTransactions(t);
         setPlannedQueue(queue);
+        setPlannedTransactions(rules);
         if (summary) {
           setFinanceSummary(summary);
         }
         if (cats.length > 0) {
           setCategories(cats);
         }
-        setEditingWallet((current) =>
-          current ? (w.find((wallet) => wallet.id === current.id) ?? null) : null,
-        );
-        if (w.length > 0) {
-          setFromWalletId((current) => current || w[0].id);
-          setToWalletId((current) => current || (w[1]?.id ?? w[0].id));
+        if (me?.settings) {
+          setDefaultSpendWallet(me.settings.defaultSpendWallet ?? null);
         }
+        setEditingWallet((current) =>
+          current
+            ? (w.find((wallet) => wallet.id === current.id) ?? null)
+            : null,
+        );
       } catch (error) {
         if (!options?.silent && !hasCached) {
           setLoadError(
@@ -274,73 +269,6 @@ export default function FinancePage() {
     [],
   );
 
-  const fromWallet = useMemo(
-    () => wallets.find((wallet) => wallet.id === fromWalletId),
-    [wallets, fromWalletId],
-  );
-  const toWallet = useMemo(
-    () => wallets.find((wallet) => wallet.id === toWalletId),
-    [wallets, toWalletId],
-  );
-  const fromCurrency = resolveCurrency(fromWallet?.currency);
-  const toCurrency = resolveCurrency(toWallet?.currency);
-  const txCurrency =
-    txType === "expense"
-      ? fromCurrency
-      : txType === "income"
-        ? toCurrency
-        : fromCurrency;
-  const transferTargets = useMemo(
-    () =>
-      wallets.filter(
-        (wallet) =>
-          wallet.id !== fromWalletId &&
-          resolveCurrency(wallet.currency) === fromCurrency,
-      ),
-    [wallets, fromWalletId, fromCurrency],
-  );
-  const effectiveToWalletId = useMemo(() => {
-    if (txType !== "transfer") return toWalletId;
-    if (transferTargets.length === 0) return "";
-    return transferTargets.some((wallet) => wallet.id === toWalletId)
-      ? toWalletId
-      : transferTargets[0].id;
-  }, [txType, toWalletId, transferTargets]);
-
-  const categoryOptions = useMemo(() => {
-    const filtered = categories.filter((c) => {
-      if (c.archivedAt) return false;
-      if (txType === "income") return c.kind === "income" || c.kind === "both";
-      if (txType === "expense") return c.kind === "expense" || c.kind === "both";
-      return true;
-    });
-    const source =
-      filtered.length > 0 ? filtered : categories.filter((c) => !c.archivedAt);
-    if (source.length === 0) {
-      return [
-        {
-          value: txType === "income" ? "income" : "other",
-          label: txType === "income" ? "Income" : "Other",
-        },
-      ];
-    }
-    return source.map((c) => ({ value: c.slug, label: c.name }));
-  }, [categories, txType]);
-
-  const effectiveCategory = useMemo(() => {
-    if (categoryOptions.some((opt) => opt.value === category)) {
-      return category;
-    }
-    const preferred =
-      txType === "income"
-        ? "income"
-        : txTiming !== "now" && txType === "expense"
-          ? "bills"
-          : "other";
-    const match = categoryOptions.find((opt) => opt.value === preferred);
-    return match ? match.value : (categoryOptions[0]?.value ?? preferred);
-  }, [category, categoryOptions, txType, txTiming]);
-
   useEffect(() => {
     let cancelled = false;
     const month = getTodayKey().slice(0, 7);
@@ -349,32 +277,32 @@ export default function FinancePage() {
       api.getWallets(),
       api.getTransactions(),
       api.getPlannedQueue(),
+      api.getPlannedTransactions().catch(() => [] as PlannedTransaction[]),
       api.getFinanceSummary(month).catch(() => null),
       api.getCategories().catch(() => [] as Category[]),
       api.getBudgets(true).catch(() => null),
+      api.getMe().catch(() => null),
     ])
-      .then(([w, t, queue, summary, cats, bOverview]) => {
+      .then(([w, t, queue, rules, summary, cats, bOverview, me]) => {
         if (cancelled) return;
         setWallets(w);
         setTransactions(t);
         setPlannedQueue(queue);
-        if (summary) {
-          setFinanceSummary(summary);
-        }
-        if (cats.length > 0) {
-          setCategories(cats);
-        }
+        setPlannedTransactions(rules);
+        if (summary) setFinanceSummary(summary);
+        if (cats.length > 0) setCategories(cats);
         if (bOverview) {
           setBudgetsOverview(bOverview);
           void api.getBudgets(false).catch(() => undefined);
         }
-        setEditingWallet((current) =>
-          current ? (w.find((wallet) => wallet.id === current.id) ?? null) : null,
-        );
-        if (w.length > 0) {
-          setFromWalletId((current) => current || w[0].id);
-          setToWalletId((current) => current || (w[1]?.id ?? w[0].id));
+        if (me?.settings) {
+          setDefaultSpendWallet(me.settings.defaultSpendWallet ?? null);
         }
+        setEditingWallet((current) =>
+          current
+            ? (w.find((wallet) => wallet.id === current.id) ?? null)
+            : null,
+        );
       })
       .catch((error) => {
         if (!cancelled && !hadCached) {
@@ -400,92 +328,119 @@ export default function FinancePage() {
     });
   }
 
-  async function handleCreateTransaction() {
-    setSubmitting(true);
-    try {
-      if (txTiming === "now") {
-        await api.createTransaction({
-          type: txType,
-          amount: parseFloat(amount),
-          date,
-          category: effectiveCategory,
-          budgetId: txType === "expense" ? selectedBudgetId : undefined,
-          excludeFromFlex: txType === "expense" ? excludeFromFlex : false,
-          note: note || undefined,
-          fromWalletId:
-            txType === "expense" || txType === "transfer"
-              ? fromWalletId
-              : undefined,
-          toWalletId:
-            txType === "income"
-              ? toWalletId
-              : txType === "transfer"
-                ? effectiveToWalletId
-                : undefined,
-        });
-        void api.getCheckin(date).catch(() => undefined);
-      } else {
-        await api.createPlannedTransaction({
-          type: txType,
-          category: txType === "transfer" ? undefined : effectiveCategory,
-          autoPost: txType === "income" ? autoPost : true,
-          amount: parseFloat(amount),
-          note: note || undefined,
-          fromWalletId:
-            txType === "expense" || txType === "transfer"
-              ? fromWalletId
-              : undefined,
-          toWalletId:
-            txType === "income"
-              ? toWalletId
-              : txType === "transfer"
-                ? effectiveToWalletId
-                : undefined,
-          kind: txTiming === "scheduled" ? "scheduled" : "recurring",
-          scheduledDate: txTiming === "scheduled" ? scheduledDate : undefined,
-          frequency: txTiming === "recurring" ? frequency : undefined,
-          weeklyDays:
-            txTiming === "recurring" && frequency === "weekly"
-              ? weeklyDays
-              : undefined,
-          monthlyDays:
-            txTiming === "recurring" && frequency === "monthly"
-              ? monthlyDays
-              : undefined,
-          yearlyDays:
-            txTiming === "recurring" && frequency === "yearly"
-              ? yearlyDays
-              : undefined,
-          startDate: txTiming === "recurring" ? recurringStartDate : undefined,
-          endDate:
-            txTiming === "recurring" && recurringEndDate
-              ? recurringEndDate
-              : undefined,
-        });
-      }
-      setAmount("");
-      setNote("");
-      setSelectedBudgetId(null);
-      setExcludeFromFlex(false);
-      setOverdraftConfirmOpen(false);
-      setTxDialogOpen(false);
+  async function handleCreateTransaction(payload: {
+    kind: "now" | "scheduled" | "recurring";
+    type: "income" | "expense" | "transfer";
+    amount: number;
+    date: string;
+    category: string;
+    budgetId: string | null;
+    excludeFromFlex: boolean;
+    autoPost: boolean;
+    note: string;
+    fromWalletId: string;
+    toWalletId: string;
+    scheduledDate: string;
+    frequency: PlannedFrequency;
+    weeklyDays: number[];
+    monthlyDays: number[];
+    yearlyDays: Array<{ month: number; day: number }>;
+    startDate: string;
+    endDate: string;
+  }) {
+    if (payload.kind === "now") {
+      await api.createTransaction({
+        type: payload.type,
+        amount: payload.amount,
+        date: payload.date,
+        category: payload.category,
+        budgetId: payload.type === "expense" ? payload.budgetId : undefined,
+        excludeFromFlex:
+          payload.type === "expense" ? payload.excludeFromFlex : false,
+        note: payload.note || undefined,
+        fromWalletId:
+          payload.type === "expense" || payload.type === "transfer"
+            ? payload.fromWalletId
+            : undefined,
+        toWalletId:
+          payload.type === "income" || payload.type === "transfer"
+            ? payload.toWalletId
+            : undefined,
+      });
+      void api.getCheckin(payload.date).catch(() => undefined);
       await loadData({ silent: true });
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  function handleCreateClick() {
-    if (txTiming === "now" && expenseExceedsBalance) {
-      setOverdraftConfirmOpen(true);
+      showToast({ message: "Transaction saved", tone: "success" });
       return;
     }
-    void handleCreateTransaction();
+
+    await api.createPlannedTransaction({
+      type: payload.type,
+      category: payload.type === "transfer" ? undefined : payload.category,
+      autoPost: payload.type === "income" ? payload.autoPost : true,
+      amount: payload.amount,
+      note: payload.note || undefined,
+      fromWalletId:
+        payload.type === "expense" || payload.type === "transfer"
+          ? payload.fromWalletId
+          : undefined,
+      toWalletId:
+        payload.type === "income" || payload.type === "transfer"
+          ? payload.toWalletId
+          : undefined,
+      kind: payload.kind,
+      scheduledDate:
+        payload.kind === "scheduled" ? payload.scheduledDate : undefined,
+      frequency: payload.kind === "recurring" ? payload.frequency : undefined,
+      weeklyDays:
+        payload.kind === "recurring" && payload.frequency === "weekly"
+          ? payload.weeklyDays
+          : undefined,
+      monthlyDays:
+        payload.kind === "recurring" && payload.frequency === "monthly"
+          ? payload.monthlyDays
+          : undefined,
+      yearlyDays:
+        payload.kind === "recurring" && payload.frequency === "yearly"
+          ? payload.yearlyDays
+          : undefined,
+      startDate: payload.kind === "recurring" ? payload.startDate : undefined,
+      endDate:
+        payload.kind === "recurring" && payload.endDate
+          ? payload.endDate
+          : undefined,
+    });
+    await loadData({ silent: true });
+    showToast({
+      message:
+        payload.kind === "scheduled" ? "Scheduled" : "Recurring plan created",
+      tone: "success",
+    });
   }
 
-  async function handleDeactivatePlanned(plannedTransactionId: string) {
+  async function handlePausePlanned(plannedTransactionId: string) {
     await api.updatePlannedTransaction(plannedTransactionId, { active: false });
     await loadData({ silent: true });
+    showToast({
+      message: "Plan paused",
+      onUndo: async () => {
+        await api.updatePlannedTransaction(plannedTransactionId, {
+          active: true,
+        });
+        await loadData({ silent: true });
+      },
+    });
+  }
+
+  async function handleResumePlanned(plannedTransactionId: string) {
+    await api.updatePlannedTransaction(plannedTransactionId, { active: true });
+    await loadData({ silent: true });
+    showToast({ message: "Plan resumed", tone: "success" });
+  }
+
+  async function handleDeletePlanned(plannedTransactionId: string) {
+    await api.deletePlannedTransaction(plannedTransactionId);
+    await loadData({ silent: true });
+    showToast({ message: "Plan deleted" });
   }
 
   async function handleReceiveOccurrence(
@@ -496,14 +451,37 @@ export default function FinancePage() {
     await api.receivePlannedOccurrence(plannedTransactionId, dueDate, data);
     void api.getCheckin(data.date).catch(() => undefined);
     await loadData({ silent: true });
+    showToast({ message: "Marked received", tone: "success" });
   }
 
-  async function handleSkipOccurrence(
-    plannedTransactionId: string,
-    dueDate: string,
-  ) {
-    await api.skipPlannedOccurrence(plannedTransactionId, dueDate);
-    await loadData({ silent: true });
+  function handleSkipOccurrence(item: PlannedQueueItem) {
+    if (!item.dueDate) return;
+    const dueDate = item.dueDate;
+    const key = `${item.plannedTransactionId}:${dueDate}`;
+    setPendingSkippedKeys((prev) => new Set(prev).add(key));
+
+    showToast({
+      message: `Skipped ${item.note || "upcoming item"}`,
+      onUndo: () => {
+        setPendingSkippedKeys((prev) => {
+          const next = new Set(prev);
+          next.delete(key);
+          return next;
+        });
+      },
+      onCommit: async () => {
+        try {
+          await api.skipPlannedOccurrence(item.plannedTransactionId, dueDate);
+        } finally {
+          setPendingSkippedKeys((prev) => {
+            const next = new Set(prev);
+            next.delete(key);
+            return next;
+          });
+          await loadData({ silent: true });
+        }
+      },
+    });
   }
 
   async function handleUpdateTransaction(
@@ -524,6 +502,33 @@ export default function FinancePage() {
     await api.updateTransaction(txId, data);
     void api.getCheckin(data.date).catch(() => undefined);
     await loadData({ silent: true });
+    showToast({ message: "Transaction updated", tone: "success" });
+  }
+
+  function handleDeleteTransactionWithUndo(txId: string) {
+    setPendingDeletedTxIds((prev) => new Set(prev).add(txId));
+    showToast({
+      message: "Transaction deleted",
+      onUndo: () => {
+        setPendingDeletedTxIds((prev) => {
+          const next = new Set(prev);
+          next.delete(txId);
+          return next;
+        });
+      },
+      onCommit: async () => {
+        try {
+          await api.deleteTransaction(txId);
+        } finally {
+          setPendingDeletedTxIds((prev) => {
+            const next = new Set(prev);
+            next.delete(txId);
+            return next;
+          });
+          await loadData({ silent: true });
+        }
+      },
+    });
   }
 
   async function handleSaveBudget(
@@ -532,8 +537,10 @@ export default function FinancePage() {
   ) {
     if (budgetId) {
       await api.updateBudget(budgetId, payload);
+      showToast({ message: "Budget updated", tone: "success" });
     } else {
       await api.createBudget(payload);
+      showToast({ message: "Budget created", tone: "success" });
     }
     await loadData({ silent: true });
   }
@@ -541,16 +548,19 @@ export default function FinancePage() {
   async function handleArchiveBudget(budgetId: string) {
     await api.archiveBudget(budgetId);
     await loadData({ silent: true });
+    showToast({
+      message: "Budget archived",
+      onUndo: async () => {
+        await api.restoreBudget(budgetId);
+        await loadData({ silent: true });
+      },
+    });
   }
 
   async function handleRestoreBudget(budgetId: string) {
     await api.restoreBudget(budgetId);
     await loadData({ silent: true });
-  }
-
-  async function handleDeleteTransaction(txId: string) {
-    await api.deleteTransaction(txId);
-    await loadData({ silent: true });
+    showToast({ message: "Budget restored", tone: "success" });
   }
 
   async function handleCreateWallet(data: {
@@ -562,6 +572,7 @@ export default function FinancePage() {
   }) {
     await api.createWallet(data);
     await loadData({ silent: true });
+    showToast({ message: "Wallet created", tone: "success" });
   }
 
   async function handleUpdateWallet(
@@ -575,6 +586,7 @@ export default function FinancePage() {
   ) {
     await api.updateWallet(walletId, data);
     await loadData({ silent: true });
+    showToast({ message: "Wallet updated", tone: "success" });
   }
 
   async function handleAdjustWalletBalance(
@@ -583,51 +595,29 @@ export default function FinancePage() {
   ) {
     await api.adjustWalletBalance(walletId, data);
     await loadData({ silent: true });
+    showToast({ message: "Balance adjusted", tone: "success" });
   }
 
   async function handleDeleteWallet(walletId: string) {
     await api.deleteWallet(walletId);
     setEditingWallet(null);
     await loadData({ silent: true });
+    showToast({ message: "Wallet deleted" });
   }
 
-  const today = getTodayKey();
-  const tomorrow = getTomorrowKey();
-  const parsedAmount = parseFloat(amount);
-  const isFutureDate = txTiming === "now" && date > today;
-  const invalidScheduledDate =
-    txTiming === "scheduled" && scheduledDate <= today;
-  const invalidRecurringSchedule =
-    txTiming === "recurring" &&
-    ((frequency === "weekly" && weeklyDays.length === 0) ||
-      (frequency === "monthly" && monthlyDays.length === 0) ||
-      (frequency === "yearly" && yearlyDays.length === 0));
-  const expenseExceedsBalance =
-    txTiming === "now" &&
-    txType === "expense" &&
-    fromWallet != null &&
-    !Number.isNaN(parsedAmount) &&
-    parsedAmount > Number(fromWallet.balance);
-  const projectedBalance =
-    fromWallet != null && !Number.isNaN(parsedAmount)
-      ? Number(fromWallet.balance) - parsedAmount
-      : 0;
-
-  const minAmount = txTiming === "now" && txType === "expense" ? 0 : 0.01;
-  const canCreateTransaction =
-    amount.trim() !== "" &&
-    !Number.isNaN(parsedAmount) &&
-    parsedAmount >= minAmount &&
-    !isFutureDate &&
-    !invalidScheduledDate &&
-    !invalidRecurringSchedule &&
-    !submitting &&
-    !(txType === "income" && !toWalletId) &&
-    !(txType === "expense" && !fromWalletId) &&
-    !(
-      txType === "transfer" &&
-      (transferTargets.length === 0 || !effectiveToWalletId)
-    );
+  const visibleTransactions = useMemo(
+    () => transactions.filter((t) => !pendingDeletedTxIds.has(t.id)),
+    [transactions, pendingDeletedTxIds],
+  );
+  const visiblePlannedQueue = useMemo(
+    () =>
+      plannedQueue.filter(
+        (item) =>
+          !item.dueDate ||
+          !pendingSkippedKeys.has(`${item.plannedTransactionId}:${item.dueDate}`),
+      ),
+    [plannedQueue, pendingSkippedKeys],
+  );
 
   const activeBudgets = useMemo(
     () => (budgetsOverview?.budgets ?? []).filter((b) => !b.archivedAt),
@@ -647,36 +637,17 @@ export default function FinancePage() {
     [budgetsOverview, viewingBudgetId],
   );
   const budgetCurrency = resolveCurrency(
-    budgetsOverview?.currency ?? financeSummary?.currency ?? wallets[0]?.currency,
+    budgetsOverview?.currency ??
+      financeSummary?.currency ??
+      wallets[0]?.currency,
   );
-  const effectiveSelectedBudgetId = useMemo(
-    () =>
-      selectedBudgetId &&
-      activeBudgets.some((b) => b.id === selectedBudgetId)
-        ? selectedBudgetId
-        : null,
-    [activeBudgets, selectedBudgetId],
-  );
-  const newExpenseBudgetWarnings = useMemo(() => {
-    if (txTiming !== "now" || txType !== "expense") return [];
-    return computeExpenseBudgetWarnings({
-      budgets: activeBudgets,
-      amount: parsedAmount,
-      txDate: date,
-      category: effectiveCategory,
-      selectedBudgetId: effectiveSelectedBudgetId,
-    });
-  }, [
-    txTiming,
-    txType,
-    activeBudgets,
-    parsedAmount,
-    date,
-    effectiveCategory,
-    effectiveSelectedBudgetId,
-  ]);
+  const today = getTodayKey();
+  const timelineRefreshKey = `${visiblePlannedQueue.length}:${visibleTransactions.length}:${financeSummary?.balance ?? 0}:${financeSummary?.perMonth.net ?? 0}`;
 
-  const predictionRefreshKey = `${plannedQueue.length}:${transactions.length}:${financeSummary?.balance ?? 0}:${financeSummary?.perMonth.net ?? 0}`;
+  function openNewTx(repeat = false) {
+    setTxDefaultRepeat(repeat);
+    setTxSheetOpen(true);
+  }
 
   return (
     <PageContainer>
@@ -684,14 +655,14 @@ export default function FinancePage() {
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
       >
-        <header className="mb-6 flex items-center justify-between gap-3 sm:mb-8">
-          <div className="w-10" aria-hidden />
+        <header className="mb-4 flex items-center justify-between gap-3 sm:mb-6">
+          <div className="w-11" aria-hidden />
 
           <div className="min-w-0 flex-1 text-center">
             <h1 className="text-xl font-bold tracking-tight sm:text-2xl">
               Finance
             </h1>
-            <p className="mt-0.5 text-xs opacity-50 sm:text-sm">
+            <p className="mt-0.5 text-xs opacity-60 sm:text-sm">
               {formatTodayLabel()}
             </p>
           </div>
@@ -699,12 +670,50 @@ export default function FinancePage() {
           <button
             type="button"
             aria-label="Add transaction"
-            onClick={() => setTxDialogOpen(true)}
-            className="btn-accent flex h-10 w-10 items-center justify-center rounded-full transition-transform active:scale-95"
+            onClick={() => openNewTx(false)}
+            className="btn-accent flex h-11 w-11 items-center justify-center rounded-full transition-transform active:scale-95"
           >
             <Plus className="h-5 w-5" strokeWidth={2.5} />
           </button>
         </header>
+
+        {/* Three segments: Overview · Activity · Plan */}
+        <div
+          role="tablist"
+          aria-label="Finance views"
+          className="mb-6 grid grid-cols-3 gap-1 rounded-2xl p-1"
+          style={{
+            background: "var(--color-surface)",
+            border: "1px solid var(--color-border)",
+          }}
+        >
+          {(
+            [
+              { id: "overview", label: "Overview" },
+              { id: "activity", label: "Activity" },
+              { id: "plan", label: "Plan" },
+            ] as const
+          ).map(({ id, label }) => {
+            const active = segment === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setSegment(id)}
+                className={cn(
+                  "min-h-11 rounded-xl text-xs font-medium transition-colors sm:text-sm",
+                  active
+                    ? "btn-accent"
+                    : "opacity-70 hover:bg-[var(--color-surface-subtle)] hover:opacity-100",
+                )}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
 
         {loadError ? (
           <div className="app-card rounded-2xl p-8 text-center">
@@ -717,7 +726,7 @@ export default function FinancePage() {
             <Button
               type="button"
               variant="outline"
-              className="mt-4"
+              className="mt-4 min-h-11"
               onClick={() => loadData()}
             >
               Retry
@@ -725,473 +734,95 @@ export default function FinancePage() {
           </div>
         ) : loading ? (
           <div className="space-y-4">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <ScanlineSkeleton className="h-28" />
-              <ScanlineSkeleton className="h-28" />
-            </div>
-            <ScanlineSkeleton className="h-16" />
-            <ScanlineSkeleton className="h-16" />
+            <ScanlineSkeleton className="h-28 rounded-2xl" />
+            <ScanlineSkeleton className="h-24 rounded-2xl" />
+            <ScanlineSkeleton className="h-24 rounded-2xl" />
           </div>
+        ) : segment === "overview" ? (
+          <div className="space-y-6">
+            <NetworkTotals wallets={wallets} summary={financeSummary} />
+
+            <CashFlowCard summary={financeSummary} />
+
+            <BudgetsSection
+              currency={budgetCurrency}
+              flex={budgetsOverview?.flex ?? null}
+              budgets={activeBudgets}
+              archivedBudgets={archivedBudgets}
+              onNewBudget={() => {
+                setEditingBudget(null);
+                setBudgetFormOpen(true);
+              }}
+              onSelectBudget={(b) => setViewingBudgetId(b.id)}
+              onRestoreBudget={handleRestoreBudget}
+            />
+
+            <UpcomingSection
+              queue={visiblePlannedQueue}
+              wallets={wallets}
+              categories={categories}
+              onReceive={handleReceiveOccurrence}
+              onSkip={handleSkipOccurrence}
+              onViewAllPlan={() => setSegment("plan")}
+              onAddRecurring={() => openNewTx(true)}
+            />
+
+            <WalletsChipStrip
+              wallets={wallets}
+              onAddWallet={() => {
+                setEditingWallet(null);
+                setWalletDialogOpen(true);
+              }}
+              onEditWallet={setEditingWallet}
+            />
+          </div>
+        ) : segment === "activity" ? (
+          <TransactionsList
+            transactions={visibleTransactions}
+            wallets={wallets}
+            categories={categories}
+            budgets={activeBudgets}
+            onSelectTransaction={setEditingTransaction}
+            onAddTransaction={() => openNewTx(false)}
+          />
         ) : (
-          <>
-            <div className="mb-8 space-y-8">
-              <NetworkTotals wallets={wallets} />
-              <CashFlowCard summary={financeSummary} />
-              <BudgetsSection
-                currency={budgetCurrency}
-                flex={budgetsOverview?.flex ?? null}
-                budgets={activeBudgets}
-                archivedBudgets={archivedBudgets}
-                onNewBudget={() => {
-                  setEditingBudget(null);
-                  setBudgetFormOpen(true);
-                }}
-                onSelectBudget={(b) => setViewingBudgetId(b.id)}
-                onRestoreBudget={handleRestoreBudget}
-              />
-              <NetworkChart wallets={wallets} transactions={transactions} />
-              <NetworkPredictionChart
-                wallets={wallets}
-                refreshKey={predictionRefreshKey}
-              />
-            </div>
-            <div className="space-y-8">
-              <section>
-                <h2 className="mb-3 text-sm font-medium opacity-60 sm:text-base">
-                  Wallets
-                </h2>
-                <WalletGrid
-                  wallets={wallets}
-                  onAddWallet={() => {
-                    setEditingWallet(null);
-                    setWalletDialogOpen(true);
-                  }}
-                  onEditWallet={setEditingWallet}
-                />
-              </section>
+          <div className="space-y-6">
+            <BalanceTimelineChart
+              wallets={wallets}
+              transactions={visibleTransactions}
+              refreshKey={timelineRefreshKey}
+            />
 
-              <PlannedQueueTable
-                queue={plannedQueue}
-                wallets={wallets}
-                categories={categories}
-                onDeactivate={handleDeactivatePlanned}
-                onReceive={handleReceiveOccurrence}
-                onSkip={handleSkipOccurrence}
-              />
-
-              <section className="space-y-3">
-                <h2 className="text-sm font-medium opacity-60 sm:text-base">
-                  Transactions
-                </h2>
-                <TransactionsTable
-                  transactions={transactions}
-                  wallets={wallets}
-                  categories={categories}
-                  onSelectTransaction={setEditingTransaction}
-                />
-              </section>
-            </div>
-          </>
+            <PlannedList
+              queue={visiblePlannedQueue}
+              plannedTransactions={plannedTransactions}
+              wallets={wallets}
+              categories={categories}
+              onPause={(id) => void handlePausePlanned(id)}
+              onResume={handleResumePlanned}
+              onDelete={handleDeletePlanned}
+              onReceive={handleReceiveOccurrence}
+              onSkip={handleSkipOccurrence}
+              onAddPlan={() => openNewTx(true)}
+            />
+          </div>
         )}
 
-        <Dialog
-          open={txDialogOpen}
-          onOpenChange={(open) => {
-            setTxDialogOpen(open);
-            if (!open) setOverdraftConfirmOpen(false);
-          }}
-        >
-          <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-md lg:max-w-lg">
-            <DialogHeader>
-              <DialogTitle>New transaction</DialogTitle>
-            </DialogHeader>
-            <div className="space-y-4">
-              <div className="flex flex-wrap gap-2">
-                {(
-                  [
-                    { value: "now", label: "Now" },
-                    { value: "scheduled", label: "Scheduled" },
-                    { value: "recurring", label: "Recurring" },
-                  ] as const
-                ).map(({ value, label }) => (
-                  <button
-                    key={value}
-                    type="button"
-                    onClick={() => {
-                      setTxTiming(value);
-                      if (value !== "now" && txType === "expense" && category === "other") {
-                        setCategory("bills");
-                      }
-                    }}
-                    className={cn(
-                      "min-h-11 flex-1 rounded-lg border px-2 py-2 text-xs transition-colors sm:min-w-24 sm:text-sm",
-                      txTiming === value
-                        ? "chip-active"
-                        : "border-[var(--color-border)] opacity-70 hover:bg-[var(--color-surface-subtle)] hover:opacity-100",
-                    )}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="flex flex-wrap gap-2 sm:flex-nowrap">
-                {(["expense", "income", "transfer"] as const).map((t) => (
-                  <button
-                    key={t}
-                    type="button"
-                    onClick={() => {
-                      setTxType(t);
-                      if (t === "income") {
-                        setCategory("income");
-                        setAutoPost(false);
-                      } else {
-                        setAutoPost(true);
-                        if (t === "expense") {
-                          setCategory(txTiming === "now" ? "other" : "bills");
-                        }
-                      }
-                    }}
-                    className={cn(
-                      "min-h-11 flex-1 rounded-lg border px-2 py-2 text-xs capitalize transition-colors sm:text-sm",
-                      txType === t
-                        ? "chip-active"
-                        : "border-[var(--color-border)] opacity-70 hover:bg-[var(--color-surface-subtle)] hover:opacity-100",
-                    )}
-                  >
-                    {t}
-                  </button>
-                ))}
-              </div>
-
-              <div className="space-y-2">
-                <Label>Amount ({txCurrency})</Label>
-                <Input
-                  type="number"
-                  inputMode="decimal"
-                  step="0.01"
-                  min={minAmount === 0 ? "0" : "0.01"}
-                  value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
-                  className="font-data min-h-11 sm:min-h-12"
-                />
-                {newExpenseBudgetWarnings.map((w) => (
-                  <p
-                    key={w.budgetId}
-                    className="font-data text-xs tabular-nums"
-                    style={{
-                      color:
-                        w.status === "over"
-                          ? "var(--color-expense)"
-                          : "var(--color-warning)",
-                    }}
-                  >
-                    {w.name}: {formatMoney(w.spentAfter, budgetCurrency)} of{" "}
-                    {formatMoney(w.amount, budgetCurrency)} after this
-                  </p>
-                ))}
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-2">
-                {(txType === "expense" || txType === "transfer") && (
-                  <div className="space-y-2 sm:col-span-1">
-                    <Label>From wallet</Label>
-                    <SelectPicker
-                      value={fromWalletId}
-                      onChange={setFromWalletId}
-                      options={wallets.map((w) => ({
-                        value: w.id,
-                        label: `${w.name} (${resolveCurrency(w.currency)})`,
-                      }))}
-                    />
-                  </div>
-                )}
-
-                {(txType === "income" || txType === "transfer") && (
-                  <div className="space-y-2 sm:col-span-1">
-                    <Label>To wallet</Label>
-                    <SelectPicker
-                      value={
-                        txType === "transfer" ? effectiveToWalletId : toWalletId
-                      }
-                      onChange={setToWalletId}
-                      disabled={
-                        txType === "transfer" && transferTargets.length === 0
-                      }
-                      options={(
-                        txType === "transfer" ? transferTargets : wallets
-                      ).map((w) => ({
-                        value: w.id,
-                        label: `${w.name} (${resolveCurrency(w.currency)})`,
-                      }))}
-                    />
-                  </div>
-                )}
-              </div>
-
-              {txType === "transfer" && transferTargets.length === 0 && (
-                <p className="text-xs text-[var(--color-expense)]">
-                  No other wallets share {fromCurrency}. Add another{" "}
-                  {fromCurrency} wallet to transfer.
-                </p>
-              )}
-
-              {txType === "expense" &&
-                txTiming === "now" &&
-                expenseExceedsBalance && (
-                  <p className="text-xs text-[var(--color-expense)]">
-                    This expense exceeds the wallet balance. You&apos;ll be asked
-                    to confirm before creating it.
-                  </p>
-                )}
-
-              {txType === "income" && (
-                <IncomeSourceChips
-                  categories={categories}
-                  value={effectiveCategory}
-                  onChange={setCategory}
-                  onCategoryCreated={handleCategoryCreated}
-                />
-              )}
-
-              {txTiming === "now" ? (
-                <div className="space-y-4">
-                  <div
-                    className={cn(
-                      "grid gap-4",
-                      txType === "expense" && "sm:grid-cols-2",
-                    )}
-                  >
-                    <div className="space-y-2">
-                      <Label>Date</Label>
-                      <Input
-                        type="date"
-                        value={date}
-                        max={today}
-                        onChange={(e) => setDate(e.target.value)}
-                        className="min-h-11 sm:min-h-12"
-                      />
-                    </div>
-                    {txType === "expense" && (
-                      <div className="space-y-2">
-                        <Label>Category</Label>
-                        <SelectPicker
-                          value={effectiveCategory}
-                          onChange={(val) => setCategory(val)}
-                          options={categoryOptions}
-                        />
-                      </div>
-                    )}
-                  </div>
-                  {txType === "expense" && (
-                    <ExpenseBudgetPicker
-                      budgets={activeBudgets}
-                      today={budgetsOverview?.today ?? today}
-                      txDate={date}
-                      category={effectiveCategory}
-                      selectedBudgetId={effectiveSelectedBudgetId}
-                      onChange={setSelectedBudgetId}
-                    />
-                  )}
-                  <div className="space-y-2">
-                    <Label>Note (optional)</Label>
-                    <Input
-                      value={note}
-                      onChange={(e) => setNote(e.target.value)}
-                      placeholder={
-                        txType === "expense" && parsedAmount === 0
-                          ? "What was covered?"
-                          : undefined
-                      }
-                      className="min-h-11 sm:min-h-12"
-                    />
-                  </div>
-                  {txType === "expense" && (
-                    <div
-                      className="flex items-center justify-between gap-3 rounded-xl px-3 py-2.5"
-                      style={{
-                        background: "var(--color-surface-subtle)",
-                        border: "1px solid var(--color-border)",
-                      }}
-                    >
-                      <div className="min-w-0">
-                        <p className="text-xs font-medium sm:text-sm">
-                          Exclude from spending budget
-                        </p>
-                        <p className="text-[11px] opacity-55">
-                          One-off cost not counted this period
-                        </p>
-                      </div>
-                      <ToggleSwitch
-                        checked={excludeFromFlex}
-                        onCheckedChange={setExcludeFromFlex}
-                        aria-label="Exclude from spending budget"
-                      />
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <>
-                  {txType === "expense" && (
-                    <div className="space-y-2">
-                      <Label>Category</Label>
-                      <SelectPicker
-                        value={effectiveCategory}
-                        onChange={(val) => setCategory(val)}
-                        options={categoryOptions}
-                      />
-                    </div>
-                  )}
-
-                  <ScheduleFields
-                    timing={txTiming}
-                    scheduledDate={scheduledDate}
-                    onScheduledDateChange={setScheduledDate}
-                    minScheduledDate={tomorrow}
-                    frequency={frequency}
-                    onFrequencyChange={setFrequency}
-                    weeklyDays={weeklyDays}
-                    onWeeklyDaysChange={setWeeklyDays}
-                    monthlyDays={monthlyDays}
-                    onMonthlyDaysChange={setMonthlyDays}
-                    yearlyDays={yearlyDays}
-                    onYearlyDaysChange={setYearlyDays}
-                    startDate={recurringStartDate}
-                    onStartDateChange={setRecurringStartDate}
-                    endDate={recurringEndDate}
-                    onEndDateChange={setRecurringEndDate}
-                  />
-
-                  {txType === "income" && (
-                    <div
-                      className="flex items-center justify-between gap-3 rounded-xl px-3 py-2.5"
-                      style={{
-                        background: "var(--color-surface-subtle)",
-                        border: "1px solid var(--color-border)",
-                      }}
-                    >
-                      <div className="min-w-0">
-                        <p className="text-xs font-medium sm:text-sm">
-                          Post automatically on the date?
-                        </p>
-                        <p className="text-[11px] opacity-55">
-                          Off: it shows as Expected until you mark it received
-                        </p>
-                      </div>
-                      <ToggleSwitch
-                        checked={autoPost}
-                        onCheckedChange={setAutoPost}
-                        aria-label="Post automatically on the date?"
-                      />
-                    </div>
-                  )}
-
-                  <div className="space-y-2">
-                    <Label>Note (optional)</Label>
-                    <Input
-                      value={note}
-                      onChange={(e) => setNote(e.target.value)}
-                      className="min-h-11 sm:min-h-12"
-                    />
-                  </div>
-                </>
-              )}
-
-              {isFutureDate && (
-                <p className="text-xs text-[var(--color-expense)]">
-                  Immediate transactions cannot be dated in the future.
-                </p>
-              )}
-
-              {invalidScheduledDate && (
-                <p className="text-xs text-[var(--color-expense)]">
-                  Scheduled transactions must use a future date.
-                </p>
-              )}
-
-              {invalidRecurringSchedule && (
-                <p className="text-xs text-[var(--color-expense)]">
-                  Select at least one day or date for this recurring plan.
-                </p>
-              )}
-
-              <Button
-                onClick={handleCreateClick}
-                disabled={!canCreateTransaction}
-                variant="accent"
-                className="min-h-11 w-full sm:min-h-12"
-              >
-                {submitting
-                  ? "Creating…"
-                  : txTiming === "now"
-                    ? "Create"
-                    : txTiming === "scheduled"
-                      ? "Schedule"
-                      : "Set recurring"}
-              </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
-
-        <Dialog
-          open={overdraftConfirmOpen}
-          onOpenChange={setOverdraftConfirmOpen}
-        >
-          <DialogContent className="sm:max-w-md">
-            <DialogHeader>
-              <DialogTitle>Confirm overdraft expense</DialogTitle>
-            </DialogHeader>
-            <div className="space-y-4">
-              <p className="text-sm opacity-70">
-                This expense will put{" "}
-                <span className="font-medium text-[var(--color-inverse)]">
-                  {fromWallet?.name}
-                </span>{" "}
-                into a negative balance.
-              </p>
-              <div className="space-y-2 rounded-lg border border-[var(--color-border)] p-3 text-sm">
-                <div className="flex justify-between gap-4">
-                  <span className="opacity-60">Current balance</span>
-                  <span className="font-data tabular-nums">
-                    {formatMoney(fromWallet?.balance ?? "0", fromCurrency)}
-                  </span>
-                </div>
-                <div className="flex justify-between gap-4">
-                  <span className="opacity-60">Expense</span>
-                  <span className="font-data tabular-nums text-[var(--color-expense)]">
-                    −{formatMoney(parsedAmount, fromCurrency)}
-                  </span>
-                </div>
-                <div className="flex justify-between gap-4 border-t border-[var(--color-border)] pt-2">
-                  <span className="opacity-60">New balance</span>
-                  <span className="font-data tabular-nums text-[var(--color-expense)]">
-                    {formatMoney(projectedBalance, fromCurrency)}
-                  </span>
-                </div>
-              </div>
-              <div className="flex gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={submitting}
-                  onClick={() => setOverdraftConfirmOpen(false)}
-                  className="min-h-11 flex-1"
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="button"
-                  variant="accent"
-                  disabled={submitting}
-                  onClick={() => void handleCreateTransaction()}
-                  className="min-h-11 flex-1"
-                >
-                  {submitting ? "Creating…" : "Confirm expense"}
-                </Button>
-              </div>
-            </div>
-          </DialogContent>
-        </Dialog>
+        <NewTransactionSheet
+          open={txSheetOpen}
+          onOpenChange={setTxSheetOpen}
+          wallets={wallets}
+          categories={categories}
+          transactions={visibleTransactions}
+          budgets={activeBudgets}
+          budgetCurrency={budgetCurrency}
+          todayKey={budgetsOverview?.today ?? today}
+          defaultSpendWalletName={defaultSpendWallet}
+          defaultRepeatOpen={txDefaultRepeat}
+          onCategoryCreated={handleCategoryCreated}
+          onCreated={() => loadData({ silent: true })}
+          onCreateTransaction={handleCreateTransaction}
+        />
 
         <EditTransactionSheet
           transaction={editingTransaction}
@@ -1203,7 +834,7 @@ export default function FinancePage() {
           onClose={() => setEditingTransaction(null)}
           onCategoryCreated={handleCategoryCreated}
           onSave={handleUpdateTransaction}
-          onDelete={handleDeleteTransaction}
+          onDelete={handleDeleteTransactionWithUndo}
         />
 
         <BudgetFormSheet

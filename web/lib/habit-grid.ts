@@ -1,34 +1,38 @@
 import { useEffect, useState } from "react";
 
-export const HABIT_GRID_BREAKPOINTS = [
-  { minWidth: 1280, weeks: 52 },
-  { minWidth: 1024, weeks: 52 },
-  { minWidth: 768, weeks: 50 },
-  { minWidth: 640, weeks: 44 },
-] as const;
-
-export const HABIT_GRID_WEEKS_DEFAULT = 36;
+export const HABIT_GRID_WEEKS_MOBILE = 12;
+export const HABIT_GRID_WEEKS_YEAR = 52;
+export const HABIT_GRID_WEEKS_DEFAULT = HABIT_GRID_WEEKS_MOBILE;
 
 export function getHabitGridWeekCount(width: number): number {
-  for (const breakpoint of HABIT_GRID_BREAKPOINTS) {
-    if (width >= breakpoint.minWidth) {
-      return breakpoint.weeks;
-    }
+  if (width >= 768) {
+    return HABIT_GRID_WEEKS_YEAR;
   }
-
-  return HABIT_GRID_WEEKS_DEFAULT;
+  return HABIT_GRID_WEEKS_MOBILE;
 }
 
-export function useHabitGridWeekCount(): number {
-  const [weekCount, setWeekCount] = useState(HABIT_GRID_WEEKS_DEFAULT);
+export function useHabitGridWeekCount(): {
+  weekCount: number;
+  isDesktop: boolean;
+} {
+  const [state, setState] = useState({
+    weekCount: HABIT_GRID_WEEKS_DEFAULT,
+    isDesktop: false,
+  });
 
   useEffect(() => {
-    const sync = () => setWeekCount(getHabitGridWeekCount(window.innerWidth));
+    const sync = () => {
+      const width = window.innerWidth;
+      setState({
+        weekCount: getHabitGridWeekCount(width),
+        isDesktop: width >= 768,
+      });
+    };
 
     sync();
     window.addEventListener("resize", sync);
     return () => window.removeEventListener("resize", sync);
   }, []);
 
-  return weekCount;
+  return state;
 }

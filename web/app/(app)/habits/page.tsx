@@ -2,17 +2,24 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
-import { Plus } from "lucide-react";
+import { ListChecks, Plus } from "lucide-react";
 import { AddHabitDialog, type NewHabitForm } from "@/components/add-habit-dialog";
 import { HabitCalendarDialog } from "@/components/habit-calendar-dialog";
-import { SortableHabitList } from "@/components/sortable-habit-list";
 import { PageContainer } from "@/components/page-container";
 import { ScanlineSkeleton } from "@/components/scanline-skeleton";
-import { api, type Habit, apiPaths, peekCached } from "@/lib/api";
+import { SortableHabitList } from "@/components/sortable-habit-list";
+import { EmptyState } from "@/components/ui/empty-state";
+import { api, apiPaths, peekCached, type Habit } from "@/lib/api";
 import { getTodayKey, toLocalDateKey } from "@/lib/dates";
-import { getDayProgress } from "@/lib/habit-progress";
 import { nextHabitColor } from "@/lib/habit-colors";
-import { useHabitGridWeekCount } from "@/lib/habit-grid";
+import {
+  HABIT_GRID_WEEKS_MOBILE,
+  HABIT_GRID_WEEKS_YEAR,
+  useHabitGridWeekCount,
+} from "@/lib/habit-grid";
+import { getDayProgress } from "@/lib/habit-progress";
+import { cn } from "@/lib/utils";
+import { showToast } from "@/store/toast";
 
 const DAYS_PER_WEEK = 7;
 
@@ -61,7 +68,16 @@ export default function HabitsPage() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingHabit, setEditingHabit] = useState<Habit | null>(null);
   const [calendarHabit, setCalendarHabit] = useState<Habit | null>(null);
-  const weekCount = useHabitGridWeekCount();
+  const [gridRangeOverride, setGridRangeOverride] = useState<
+    "12w" | "year" | null
+  >(null);
+  const { weekCount: responsiveWeekCount } = useHabitGridWeekCount();
+  const weekCount =
+    gridRangeOverride === "12w"
+      ? HABIT_GRID_WEEKS_MOBILE
+      : gridRangeOverride === "year"
+        ? HABIT_GRID_WEEKS_YEAR
+        : responsiveWeekCount;
   const weeks = useMemo(() => getGridWeeks(weekCount), [weekCount]);
   const todayKey = getTodayKey();
 
@@ -85,7 +101,7 @@ export default function HabitsPage() {
       const data = await api.getHabits();
       setHabits(data);
       setCalendarHabit((current) =>
-        current ? data.find((h) => h.id === current.id) ?? null : null,
+        current ? (data.find((h) => h.id === current.id) ?? null) : null,
       );
     } finally {
       if (showSkeleton) {
@@ -102,7 +118,7 @@ export default function HabitsPage() {
         if (cancelled) return;
         setHabits(data);
         setCalendarHabit((current) =>
-          current ? data.find((h) => h.id === current.id) ?? null : null,
+          current ? (data.find((h) => h.id === current.id) ?? null) : null,
         );
       })
       .finally(() => {
@@ -155,6 +171,7 @@ export default function HabitsPage() {
       trackingEnabled: form.trackingEnabled,
     });
     await loadHabits({ silent: true });
+    showToast({ message: "Habit created", tone: "success" });
   }
 
   async function handleUpdate(habitId: string, form: NewHabitForm) {
@@ -171,12 +188,14 @@ export default function HabitsPage() {
       trackingEnabled: form.trackingEnabled,
     });
     await loadHabits({ silent: true });
+    showToast({ message: "Habit saved", tone: "success" });
   }
 
   async function handleDelete(habitId: string) {
     await api.deleteHabit(habitId);
     setEditingHabit(null);
     await loadHabits({ silent: true });
+    showToast({ message: "Habit deleted" });
   }
 
   async function handleReorder(habitIds: string[]) {
@@ -184,19 +203,7 @@ export default function HabitsPage() {
     setHabits(reordered);
   }
 
-  async function handleTrackingChange(habitId: string, trackingEnabled: boolean) {
-    setHabits((current) =>
-      current.map((habit) =>
-        habit.id === habitId ? { ...habit, trackingEnabled } : habit,
-      ),
-    );
-    try {
-      await api.updateHabit(habitId, { trackingEnabled });
-      await loadHabits({ silent: true });
-    } catch {
-      await loadHabits({ silent: true });
-    }
-  }
+  const isYearSelected = weekCount >= HABIT_GRID_WEEKS_YEAR;
 
   return (
     <PageContainer className="pb-8 lg:max-w-6xl xl:max-w-7xl">
@@ -204,18 +211,18 @@ export default function HabitsPage() {
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
       >
-        <header className="mb-6 flex items-center justify-between gap-3 sm:mb-8">
-          <div className="w-10" aria-hidden />
+        <header className="mb-5 flex items-center justify-between gap-3 sm:mb-7">
+          <div className="w-11" aria-hidden />
 
           <div className="min-w-0 flex-1 text-center">
             <h1 className="text-xl font-bold tracking-tight sm:text-2xl">
               Habits
             </h1>
             {!loading && habits.length > 0 && (
-              <p className="mt-0.5 text-xs opacity-50 sm:text-sm">
+              <p className="mt-0.5 text-xs opacity-60 sm:text-sm">
                 {dueTodayCount > 0
-                  ? `${completedTodayCount}/${dueTodayCount} on tasks today`
-                  : "Nothing on tasks today"}
+                  ? `${completedTodayCount}/${dueTodayCount} due today`
+                  : "Nothing due today"}
               </p>
             )}
           </div>
@@ -224,11 +231,37 @@ export default function HabitsPage() {
             type="button"
             aria-label="Add habit"
             onClick={() => setDialogOpen(true)}
-            className="btn-accent flex h-10 w-10 items-center justify-center rounded-full transition-transform active:scale-95"
+            className="btn-accent flex h-11 w-11 items-center justify-center rounded-full transition-transform active:scale-95"
           >
             <Plus className="h-5 w-5" strokeWidth={2.5} />
           </button>
         </header>
+
+        {!loading && habits.length > 0 && (
+          <div className="mb-3 flex items-center justify-end gap-1.5">
+            {(
+              [
+                { key: "12w", label: "12 weeks", active: !isYearSelected },
+                { key: "year", label: "Year", active: isYearSelected },
+              ] as const
+            ).map(({ key, label, active }) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setGridRangeOverride(key)}
+                className={cn(
+                  "min-h-11 rounded-xl border px-3 text-xs font-medium transition-colors",
+                  active
+                    ? "chip-active"
+                    : "border-[var(--color-border)] opacity-70 hover:opacity-100",
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
 
         {loading ? (
           <div className="flex flex-col gap-3 sm:gap-4">
@@ -236,11 +269,13 @@ export default function HabitsPage() {
             <ScanlineSkeleton className="h-36 rounded-2xl sm:h-40" />
           </div>
         ) : habits.length === 0 ? (
-          <div className="app-card rounded-2xl p-8 text-center">
-            <p className="text-sm opacity-60 sm:text-base">
-              No habits yet. Tap + to add one.
-            </p>
-          </div>
+          <EmptyState
+            icon={ListChecks}
+            title="No habits yet"
+            description="Build daily or weekly streaks and see your progress over time."
+            actionLabel="Add habit"
+            onAction={() => setDialogOpen(true)}
+          />
         ) : (
           <SortableHabitList
             habits={habits}
@@ -249,7 +284,6 @@ export default function HabitsPage() {
             onOpen={setCalendarHabit}
             onEdit={setEditingHabit}
             onToggleToday={(habitId) => handleToggleDate(habitId, todayKey)}
-            onTrackingChange={handleTrackingChange}
             onReorder={handleReorder}
           />
         )}

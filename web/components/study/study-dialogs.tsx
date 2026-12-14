@@ -192,6 +192,7 @@ function StudyPlanFormInner({
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           placeholder="e.g. Postgres & Query Tuning"
+          autoFocus={!plan}
           required
         />
       </div>
@@ -470,6 +471,7 @@ function PhaseFormInner({
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           placeholder="e.g. Phase 1 · Indexing & Explain Plans"
+          autoFocus={!phase}
           required
         />
       </div>
@@ -635,6 +637,7 @@ function SessionFormInner({
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           placeholder="e.g. Build a keyset-paginated query"
+          autoFocus={!session}
           required
         />
       </div>
@@ -994,6 +997,7 @@ function DeckFormInner({
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           placeholder="e.g. Postgres Internals"
+          autoFocus={!deck}
           required
         />
       </div>
@@ -1026,6 +1030,7 @@ function DeckFormInner({
           <Input
             id="deck-new-limit"
             type="number"
+            inputMode="numeric"
             min={0}
             max={500}
             value={newPerDay}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Check } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
 import type {
   CheckinField,
   DailyCheckin,
@@ -10,6 +10,7 @@ import type {
 } from "@/lib/api";
 import { formatMoney, resolveCurrency } from "@/lib/currencies";
 import { cn } from "@/lib/utils";
+import { showToast } from "@/store/toast";
 
 const inputStyle = {
   background: "var(--color-surface-subtle)",
@@ -203,7 +204,11 @@ function initialDraftForField(
 ): string | number | boolean | null {
   const raw = values[field.key];
   if (raw === undefined || raw === null) {
-    return field.type === "boolean" ? false : field.type === "rating" ? null : "";
+    return field.type === "boolean"
+      ? false
+      : field.type === "rating"
+        ? null
+        : "";
   }
   if (field.type === "duration") {
     return typeof raw === "number" ? formatDurationSeconds(raw) : String(raw);
@@ -215,6 +220,50 @@ function initialDraftForField(
     return typeof raw === "number" ? raw : Number(raw) || null;
   }
   return String(raw);
+}
+
+function formatCompactFieldSummary(
+  field: CheckinField,
+  rawVal: unknown,
+): string | null {
+  if (rawVal === null || rawVal === undefined || rawVal === "") return null;
+  const label = field.label.toLowerCase();
+  if (field.type === "boolean") {
+    return rawVal === true ? label : null;
+  }
+  if (field.type === "duration") {
+    const secs = typeof rawVal === "number" ? rawVal : Number(rawVal);
+    if (Number.isNaN(secs)) return null;
+    return formatDurationSeconds(secs);
+  }
+  if (field.type === "rating") {
+    return `${label} ${String(rawVal)}`;
+  }
+  if (field.unit) {
+    return `${String(rawVal)} ${field.unit}`;
+  }
+  return `${label} ${String(rawVal)}`;
+}
+
+function formatReadOnlyFieldSummary(
+  field: CheckinField,
+  rawVal: unknown,
+): string | null {
+  if (rawVal === null || rawVal === undefined || rawVal === "") return null;
+  if (field.type === "boolean") {
+    return rawVal === true ? field.label : null;
+  }
+  if (field.type === "duration") {
+    const secs = typeof rawVal === "number" ? rawVal : Number(rawVal);
+    if (Number.isNaN(secs)) return null;
+    return `${field.label}: ${formatDurationSeconds(secs)}`;
+  }
+  if (field.type === "rating") {
+    const max = field.max ?? 5;
+    return `${field.label}: ${String(rawVal)}/${max}`;
+  }
+  const unit = field.unit ? ` ${field.unit}` : "";
+  return `${field.label}: ${String(rawVal)}${unit}`;
 }
 
 function EditableCheckinForm({
@@ -238,6 +287,8 @@ function EditableCheckinForm({
   completedStudySessions: string[];
   onSave: DailyCheckinCardProps["onSave"];
 }) {
+  const isSaved = checkin !== null;
+  const [expanded, setExpanded] = useState(!isSaved);
   const storedValues = checkin?.values ?? {};
   const [drafts, setDrafts] = useState<
     Record<string, string | number | boolean | null>
@@ -253,7 +304,6 @@ function EditableCheckinForm({
   const [noSpend, setNoSpend] = useState(checkin?.noSpend ?? false);
   const [notes, setNotes] = useState(checkin?.notes ?? "");
   const [saving, setSaving] = useState(false);
-  const [savedFlash, setSavedFlash] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const livePaceBadges = useMemo(() => {
@@ -272,11 +322,68 @@ function EditableCheckinForm({
   const nonBooleanFields = activeFields.filter((f) => f.type !== "boolean");
   const booleanFields = activeFields.filter((f) => f.type === "boolean");
 
+  const collapsedSummaryParts = useMemo(() => {
+    const vals = checkin?.values ?? {};
+    const parts: string[] = ["Check-in saved"];
+    for (const f of activeFields) {
+      const formatted = formatCompactFieldSummary(f, vals[f.key]);
+      if (formatted) parts.push(formatted);
+    }
+    if (checkin?.floorDay) {
+      parts.push(floorLabel.toLowerCase());
+    }
+    if (checkin?.noSpend) {
+      parts.push("no spend");
+    } else if (serverSpendingLogged) {
+      parts.push("spend logged");
+    }
+    if (completedStudySessions.length > 0) {
+      parts.push(`study: ${completedStudySessions[0]}`);
+    }
+    return parts;
+  }, [
+    checkin,
+    activeFields,
+    floorLabel,
+    serverSpendingLogged,
+    completedStudySessions,
+  ]);
+
+  if (isSaved && !expanded) {
+    return (
+      <button
+        type="button"
+        onClick={() => setExpanded(true)}
+        aria-expanded={false}
+        className="app-card mb-4 flex min-h-11 w-full items-center justify-between gap-3 rounded-2xl px-3.5 py-2.5 text-left transition-colors hover:bg-[var(--color-surface-subtle)]"
+      >
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <span
+            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full"
+            style={{
+              background:
+                "color-mix(in srgb, var(--color-income) 16%, transparent)",
+              color: "var(--color-income)",
+            }}
+          >
+            <Check className="h-3.5 w-3.5" strokeWidth={2.5} />
+          </span>
+          <span className="min-w-0 text-xs leading-snug font-medium sm:text-sm">
+            {collapsedSummaryParts.join(" · ")}
+          </span>
+        </div>
+        <ChevronDown
+          aria-hidden
+          className="h-4 w-4 shrink-0 opacity-55"
+        />
+      </button>
+    );
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
 
-    // Preserve archived field keys stored in checkin.values
     const nextValues: Record<string, unknown> = { ...storedValues };
 
     for (const field of activeFields) {
@@ -307,7 +414,8 @@ function EditableCheckinForm({
         continue;
       }
 
-      const str = typeof raw === "string" ? raw.trim() : String(raw ?? "").trim();
+      const str =
+        typeof raw === "string" ? raw.trim() : String(raw ?? "").trim();
       if (!str) {
         delete nextValues[field.key];
         continue;
@@ -364,8 +472,8 @@ function EditableCheckinForm({
         floorDay,
         notes: notes.trim() || null,
       });
-      setSavedFlash(true);
-      window.setTimeout(() => setSavedFlash(false), 1800);
+      setExpanded(false);
+      showToast({ message: "Check-in saved", tone: "success" });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save check-in");
     } finally {
@@ -395,7 +503,7 @@ function EditableCheckinForm({
                 : {
                     background: "var(--color-surface-subtle)",
                     border: "1px solid var(--color-border)",
-                    opacity: 0.7,
+                    opacity: 0.75,
                   }
             }
           >
@@ -438,17 +546,30 @@ function EditableCheckinForm({
           )}
         </div>
 
-        <button
-          type="submit"
-          disabled={saving}
-          className="btn-accent min-h-8 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-transform active:scale-95 disabled:opacity-40"
-        >
-          {saving ? "Saving…" : savedFlash ? "Saved" : "Save"}
-        </button>
+        <div className="flex items-center gap-1.5">
+          {isSaved && (
+            <button
+              type="button"
+              aria-label="Collapse check-in"
+              aria-expanded={true}
+              onClick={() => setExpanded(false)}
+              className="flex h-11 w-11 items-center justify-center rounded-xl opacity-65 transition-opacity hover:opacity-100"
+            >
+              <ChevronDown className="h-4 w-4 rotate-180" />
+            </button>
+          )}
+          <button
+            type="submit"
+            disabled={saving}
+            className="btn-accent min-h-11 rounded-xl px-4 text-xs font-semibold transition-transform active:scale-95 disabled:opacity-40 sm:text-sm"
+          >
+            {saving ? "Saving…" : "Save"}
+          </button>
+        </div>
       </div>
 
       {nonBooleanFields.length > 0 && (
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
           {nonBooleanFields.map((field) => {
             const val = drafts[field.key];
             const labelSuffix =
@@ -464,11 +585,11 @@ function EditableCheckinForm({
               const count = Math.max(1, Math.min(10, max - min + 1));
               const options = Array.from({ length: count }, (_, i) => min + i);
               return (
-                <div key={field.id} className="space-y-1">
-                  <span className="block truncate text-[11px] opacity-55">
+                <div key={field.id} className="col-span-2 space-y-1 sm:col-span-2">
+                  <span className="block text-[11px] opacity-65">
                     {field.label}
                   </span>
-                  <div className="flex min-h-9 gap-1">
+                  <div className="flex min-h-11 gap-1.5">
                     {options.map((n) => {
                       const active = val === n;
                       return (
@@ -483,10 +604,10 @@ function EditableCheckinForm({
                             }))
                           }
                           className={cn(
-                            "font-data min-h-9 flex-1 rounded-lg border text-xs font-medium transition-colors",
+                            "font-data min-h-11 flex-1 rounded-xl border text-xs font-medium transition-colors sm:text-sm",
                             active
                               ? "chip-active"
-                              : "border-[var(--color-border)] opacity-70 hover:opacity-100",
+                              : "border-[var(--color-border)] opacity-75 hover:opacity-100",
                           )}
                         >
                           {n}
@@ -503,7 +624,7 @@ function EditableCheckinForm({
 
             return (
               <label key={field.id} className="space-y-1">
-                <span className="block truncate text-[11px] opacity-55">
+                <span className="block text-[11px] opacity-65">
                   {field.label}
                   {labelSuffix}
                 </span>
@@ -537,7 +658,7 @@ function EditableCheckinForm({
                     }))
                   }
                   className={cn(
-                    "min-h-9 w-full rounded-lg px-2.5 py-1.5 text-xs sm:text-sm",
+                    "min-h-11 w-full rounded-xl px-2.5 py-2 text-sm",
                     (isNumeric || field.type === "duration") && "font-data",
                   )}
                   style={inputStyle}
@@ -555,10 +676,10 @@ function EditableCheckinForm({
             aria-pressed={floorDay}
             onClick={() => setFloorDay((v) => !v)}
             className={cn(
-              "min-h-9 rounded-lg border px-3 py-1.5 text-xs transition-colors",
+              "min-h-11 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors",
               floorDay
                 ? "chip-active"
-                : "border-[var(--color-border)] opacity-70 hover:opacity-100",
+                : "border-[var(--color-border)] opacity-75 hover:opacity-100",
             )}
           >
             {floorLabel}
@@ -569,10 +690,10 @@ function EditableCheckinForm({
             aria-pressed={noSpend}
             onClick={() => setNoSpend((v) => !v)}
             className={cn(
-              "min-h-9 rounded-lg border px-3 py-1.5 text-xs transition-colors",
+              "min-h-11 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors",
               noSpend
                 ? "chip-active"
-                : "border-[var(--color-border)] opacity-70 hover:opacity-100",
+                : "border-[var(--color-border)] opacity-75 hover:opacity-100",
             )}
           >
             No spend
@@ -592,10 +713,10 @@ function EditableCheckinForm({
                   }))
                 }
                 className={cn(
-                  "min-h-9 rounded-lg border px-3 py-1.5 text-xs transition-colors",
+                  "min-h-11 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors",
                   checked
                     ? "chip-active"
-                    : "border-[var(--color-border)] opacity-70 hover:opacity-100",
+                    : "border-[var(--color-border)] opacity-75 hover:opacity-100",
                 )}
               >
                 {field.label}
@@ -610,7 +731,7 @@ function EditableCheckinForm({
           placeholder="Notes (optional)"
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
-          className="min-h-9 min-w-0 flex-1 rounded-lg px-2.5 py-1.5 text-xs sm:text-sm"
+          className="min-h-11 min-w-0 flex-1 rounded-xl px-3 py-2 text-sm"
           style={inputStyle}
         />
       </div>
@@ -622,27 +743,6 @@ function EditableCheckinForm({
       )}
     </form>
   );
-}
-
-function formatReadOnlyFieldSummary(
-  field: CheckinField,
-  rawVal: unknown,
-): string | null {
-  if (rawVal === null || rawVal === undefined || rawVal === "") return null;
-  if (field.type === "boolean") {
-    return rawVal === true ? field.label : null;
-  }
-  if (field.type === "duration") {
-    const secs = typeof rawVal === "number" ? rawVal : Number(rawVal);
-    if (Number.isNaN(secs)) return null;
-    return `${field.label}: ${formatDurationSeconds(secs)}`;
-  }
-  if (field.type === "rating") {
-    const max = field.max ?? 5;
-    return `${field.label}: ${String(rawVal)}/${max}`;
-  }
-  const unit = field.unit ? ` ${field.unit}` : "";
-  return `${field.label}: ${String(rawVal)}${unit}`;
 }
 
 export function DailyCheckinCard({

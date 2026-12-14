@@ -1,5 +1,6 @@
 import type { Transaction, Wallet } from "@/lib/api";
 import { resolveCurrency, type CurrencyCode } from "@/lib/currencies";
+import { toLocalDateKey } from "@/lib/dates";
 
 export type NetworkRange = "week" | "month" | "year";
 
@@ -148,7 +149,7 @@ export function computeNetworkHistory(
     }
 
     history.unshift({
-      date: pointDate.toISOString().slice(0, 10),
+      date: toLocalDateKey(pointDate),
       label: formatPointLabel(pointDate, range),
       totals: totalsAtBalances(wallets, balances),
     });

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
-import { Plus } from "lucide-react";
+import { Calendar, CheckSquare, ChevronDown, Plus } from "lucide-react";
 import { AddTaskDialog, type NewTaskForm } from "@/components/add-task-dialog";
 import { DailyCheckinCard } from "@/components/daily-checkin-card";
 import { OverdueTasksSection } from "@/components/overdue-tasks-section";
@@ -10,6 +10,7 @@ import { PageContainer } from "@/components/page-container";
 import { ScanlineSkeleton } from "@/components/scanline-skeleton";
 import { SortableTaskList } from "@/components/sortable-task-list";
 import { TaskCalendar, monthKey } from "@/components/task-calendar";
+import { EmptyState } from "@/components/ui/empty-state";
 import {
   api,
   apiPaths,
@@ -32,6 +33,8 @@ import {
   isReadOnlyTaskDateKey,
   parseDateKey,
 } from "@/lib/dates";
+import { cn } from "@/lib/utils";
+import { showToast } from "@/store/toast";
 
 function formatSelectedDateLabel(dateKey: string): string {
   const todayKey = getTodayKey();
@@ -41,7 +44,15 @@ function formatSelectedDateLabel(dateKey: string): string {
 
   const date = parseDateKey(dateKey);
   return date.toLocaleDateString(undefined, {
-    weekday: "long",
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+function formatShortDate(dateKey: string): string {
+  return parseDateKey(dateKey).toLocaleDateString(undefined, {
+    weekday: "short",
     month: "short",
     day: "numeric",
   });
@@ -59,6 +70,9 @@ export default function TasksPage() {
   );
   const [overdueTasks, setOverdueTasks] = useState<Task[]>(
     () => peekCached<Task[]>(apiPaths.overdueTasks) ?? [],
+  );
+  const [pendingHiddenIds, setPendingHiddenIds] = useState<Set<string>>(
+    () => new Set(),
   );
   const [checkinData, setCheckinData] = useState<DailyCheckinResponse | null>(
     () => peekCached<DailyCheckinResponse>(apiPaths.checkin(todayKey)) ?? null,
@@ -93,13 +107,23 @@ export default function TasksPage() {
     () => peekCached(apiPaths.taskCalendar(monthKey(new Date()))) === undefined,
   );
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [calendarOpen, setCalendarOpen] = useState(false);
   const [transferringTaskId, setTransferringTaskId] = useState<string | null>(
     null,
   );
 
+  const visibleTasks = useMemo(
+    () => tasks.filter((t) => !pendingHiddenIds.has(t.id)),
+    [tasks, pendingHiddenIds],
+  );
+  const visibleOverdue = useMemo(
+    () => overdueTasks.filter((t) => !pendingHiddenIds.has(t.id)),
+    [overdueTasks, pendingHiddenIds],
+  );
+
   const completedCount = useMemo(
-    () => tasks.filter((task) => task.completed).length,
-    [tasks],
+    () => visibleTasks.filter((task) => task.completed).length,
+    [visibleTasks],
   );
 
   const loadTasks = useCallback(
@@ -212,12 +236,24 @@ export default function TasksPage() {
     };
   }, [viewMonth]);
 
-  async function refreshAll() {
+  const refreshAll = useCallback(async () => {
     await Promise.all([
       loadTasks(selectedDate, { silent: true }),
       loadOverdue(),
       loadCalendar(viewMonth, { silent: true }),
     ]);
+  }, [loadTasks, loadOverdue, loadCalendar, selectedDate, viewMonth]);
+
+  function hideTaskId(taskId: string) {
+    setPendingHiddenIds((prev) => new Set(prev).add(taskId));
+  }
+
+  function unhideTaskId(taskId: string) {
+    setPendingHiddenIds((prev) => {
+      const next = new Set(prev);
+      next.delete(taskId);
+      return next;
+    });
   }
 
   async function handleSaveCheckin(payload: {
@@ -235,8 +271,20 @@ export default function TasksPage() {
   }
 
   async function handleToggle(taskId: string) {
+    const target = tasks.find((t) => t.id === taskId);
+    const wasCompletingStandalone =
+      target && !target.habitId && !target.completed;
     await api.toggleTask(taskId);
     await refreshAll();
+    if (wasCompletingStandalone) {
+      showToast({
+        message: "Task completed",
+        onUndo: async () => {
+          await api.toggleTask(taskId);
+          await refreshAll();
+        },
+      });
+    }
   }
 
   async function handleCreate(form: NewTaskForm) {
@@ -248,16 +296,45 @@ export default function TasksPage() {
       area: form.area,
     });
     await refreshAll();
+    showToast({ message: "Task added", tone: "success" });
   }
 
   async function handleCreateHabit(habitId: string) {
     await api.createHabitTask({ habitId, date: selectedDate });
     await refreshAll();
+    showToast({ message: "Habit added to day", tone: "success" });
   }
 
-  async function handleDelete(taskId: string) {
-    await api.deleteTask(taskId);
-    await refreshAll();
+  function handleDeleteWithUndo(taskId: string) {
+    hideTaskId(taskId);
+    showToast({
+      message: "Task deleted",
+      onUndo: () => unhideTaskId(taskId),
+      onCommit: async () => {
+        try {
+          await api.deleteTask(taskId);
+        } finally {
+          unhideTaskId(taskId);
+          await refreshAll();
+        }
+      },
+    });
+  }
+
+  function handleDropTaskWithUndo(taskId: string) {
+    hideTaskId(taskId);
+    showToast({
+      message: "Task dropped",
+      onUndo: () => unhideTaskId(taskId),
+      onCommit: async () => {
+        try {
+          await api.updateTask(taskId, { status: "dropped" });
+        } finally {
+          unhideTaskId(taskId);
+          await refreshAll();
+        }
+      },
+    });
   }
 
   async function handleUntrack(taskId: string) {
@@ -275,19 +352,53 @@ export default function TasksPage() {
     try {
       await api.transferTaskToToday(taskId);
       await refreshAll();
+      showToast({ message: "Moved to today" });
     } finally {
       setTransferringTaskId(null);
     }
   }
 
-  async function handleOverdueDone(taskId: string) {
-    await api.updateTask(taskId, { status: "done" });
+  async function handleMoveAllOverdueToToday() {
+    const targets = visibleOverdue;
+    if (targets.length === 0) return;
+    await Promise.all(targets.map((t) => api.transferTaskToToday(t.id)));
     await refreshAll();
+    showToast({
+      message: `Moved ${targets.length} ${targets.length === 1 ? "task" : "tasks"} to today`,
+      tone: "success",
+    });
   }
 
-  async function handleOverdueDrop(taskId: string, reason: string) {
-    await api.updateTask(taskId, { status: "dropped", dropReason: reason });
-    await refreshAll();
+  function handleOverdueDone(task: Task) {
+    hideTaskId(task.id);
+    showToast({
+      message: `Done: ${task.title}`,
+      onUndo: () => unhideTaskId(task.id),
+      onCommit: async () => {
+        try {
+          await api.updateTask(task.id, { status: "done" });
+        } finally {
+          unhideTaskId(task.id);
+          await refreshAll();
+        }
+      },
+    });
+  }
+
+  function handleOverdueDrop(task: Task) {
+    hideTaskId(task.id);
+    showToast({
+      message: `Dropped: ${task.title}`,
+      onUndo: () => unhideTaskId(task.id),
+      onCommit: async () => {
+        try {
+          await api.updateTask(task.id, { status: "dropped" });
+        } finally {
+          unhideTaskId(task.id);
+          await refreshAll();
+        }
+      },
+    });
   }
 
   async function handleCreateSubtask(taskId: string, title: string) {
@@ -318,15 +429,7 @@ export default function TasksPage() {
   ) {
     await api.updateTask(taskId, data);
     await refreshAll();
-  }
-
-  async function handleUpdateSubtask(
-    taskId: string,
-    subtaskId: string,
-    title: string,
-  ) {
-    await api.updateSubtask(taskId, subtaskId, title);
-    await refreshAll();
+    showToast({ message: "Task saved", tone: "success" });
   }
 
   function handleViewMonthChange(nextMonth: Date) {
@@ -373,35 +476,50 @@ export default function TasksPage() {
     return true;
   };
 
+  const monthLabel = viewMonth.toLocaleDateString(undefined, {
+    month: "short",
+    year: "numeric",
+  });
+
   return (
     <PageContainer className="pb-8 lg:max-w-6xl xl:max-w-7xl">
       <motion.div
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
       >
-        <header className="mb-6 flex items-center justify-between gap-3 sm:mb-8">
-          <div className="w-10" aria-hidden />
+        <header className="mb-5 flex items-center justify-between gap-3 sm:mb-7">
+          {selectedDate !== todayKey ? (
+            <button
+              type="button"
+              onClick={() => handleSelectDate(todayKey)}
+              className="btn-accent-outline min-h-11 rounded-xl px-3 text-xs font-medium"
+            >
+              Today
+            </button>
+          ) : (
+            <div className="w-11" aria-hidden />
+          )}
 
           <div className="min-w-0 flex-1 text-center">
             <h1 className="text-xl font-bold tracking-tight sm:text-2xl">
-              Tasks
-            </h1>
-            <p className="mt-0.5 text-xs opacity-50 sm:text-sm">
               {formatSelectedDateLabel(selectedDate)}
-              {!loadingTasks && tasks.length > 0
-                ? ` · ${completedCount}/${tasks.length} done`
+            </h1>
+            <p className="mt-0.5 text-xs opacity-60 sm:text-sm">
+              {formatShortDate(selectedDate)}
+              {!loadingTasks && visibleTasks.length > 0
+                ? ` · ${completedCount}/${visibleTasks.length} done`
                 : ""}
             </p>
           </div>
 
           {isPastDate ? (
-            <div className="w-10" aria-hidden />
+            <div className="w-11" aria-hidden />
           ) : (
             <button
               type="button"
               aria-label="Add task or habit"
               onClick={() => setDialogOpen(true)}
-              className="btn-accent flex h-10 w-10 items-center justify-center rounded-full transition-transform active:scale-95"
+              className="btn-accent flex h-11 w-11 items-center justify-center rounded-full transition-transform active:scale-95"
             >
               <Plus className="h-5 w-5" strokeWidth={2.5} />
             </button>
@@ -421,41 +539,52 @@ export default function TasksPage() {
 
         {selectedDate === todayKey && (
           <OverdueTasksSection
-            tasks={overdueTasks}
+            tasks={visibleOverdue}
             onDone={handleOverdueDone}
             onMoveToToday={handleTransferToToday}
+            onMoveAllToToday={handleMoveAllOverdueToToday}
             onDrop={handleOverdueDrop}
           />
         )}
 
-        <div className="mb-6 flex flex-col gap-3 sm:gap-4">
+        <div className="mb-4 flex flex-col gap-3">
           {loadingTasks ? (
             <>
-              <ScanlineSkeleton className="h-20 rounded-2xl" />
-              <ScanlineSkeleton className="h-20 rounded-2xl" />
+              <ScanlineSkeleton className="h-16 rounded-2xl" />
+              <ScanlineSkeleton className="h-16 rounded-2xl" />
             </>
-          ) : tasks.length === 0 ? (
-            <div className="app-card rounded-2xl p-8 text-center">
-              <p className="text-sm opacity-60 sm:text-base">
-                {selectedDate === todayKey
-                  ? "Nothing on the list today. Habits due today appear here automatically, or tap + to add a task."
+          ) : visibleTasks.length === 0 ? (
+            <EmptyState
+              icon={CheckSquare}
+              title={
+                selectedDate === todayKey
+                  ? "Nothing on the list today"
                   : isReadOnlyDate
-                    ? "No tasks were recorded for this day."
-                    : "No tasks for this day."}
-              </p>
-            </div>
+                    ? "No tasks recorded"
+                    : "No tasks for this day"
+              }
+              description={
+                selectedDate === todayKey
+                  ? "Due habits appear here automatically, or add a task for today."
+                  : isReadOnlyDate
+                    ? "Past days are read-only."
+                    : "Add a task or habit to plan this day."
+              }
+              actionLabel={!isPastDate ? "Add task" : undefined}
+              onAction={!isPastDate ? () => setDialogOpen(true) : undefined}
+            />
           ) : (
             <SortableTaskList
-              tasks={tasks}
+              tasks={visibleTasks}
               canToggle={canToggleTask}
               onToggle={handleToggle}
-              onDelete={isReadOnlyDate ? undefined : handleDelete}
+              onDelete={isReadOnlyDate ? undefined : handleDeleteWithUndo}
+              onDrop={isReadOnlyDate ? undefined : handleDropTaskWithUndo}
               onUntrack={!isPastDate ? handleUntrack : undefined}
               allowHabitUntrack={!isPastDate}
               onUpdate={isReadOnlyDate ? undefined : handleUpdate}
               onCreateSubtask={isReadOnlyDate ? undefined : handleCreateSubtask}
               onToggleSubtask={isReadOnlyDate ? undefined : handleToggleSubtask}
-              onUpdateSubtask={isReadOnlyDate ? undefined : handleUpdateSubtask}
               onDeleteSubtask={isReadOnlyDate ? undefined : handleDeleteSubtask}
               onTransfer={isYesterday ? handleTransferToToday : undefined}
               transferringTaskId={transferringTaskId}
@@ -465,17 +594,42 @@ export default function TasksPage() {
           )}
         </div>
 
-        {loadingCalendar ? (
-          <ScanlineSkeleton className="h-80 rounded-2xl" />
-        ) : (
-          <TaskCalendar
-            viewMonth={viewMonth}
-            onViewMonthChange={handleViewMonthChange}
-            selectedDate={selectedDate}
-            onSelectDate={handleSelectDate}
-            days={calendarDays}
-          />
-        )}
+        <section className="space-y-3">
+          <button
+            type="button"
+            aria-expanded={calendarOpen}
+            onClick={() => setCalendarOpen((v) => !v)}
+            className="app-card flex min-h-11 w-full items-center justify-between gap-3 rounded-2xl px-4 py-2.5 text-left transition-colors hover:bg-[var(--color-surface-subtle)]"
+          >
+            <span className="flex items-center gap-2 text-sm font-medium">
+              <Calendar aria-hidden className="h-4 w-4 opacity-70" />
+              <span>Calendar</span>
+              <span className="text-xs font-normal opacity-60">
+                {monthLabel}
+              </span>
+            </span>
+            <ChevronDown
+              aria-hidden
+              className={cn(
+                "h-4 w-4 opacity-60 transition-transform",
+                calendarOpen && "rotate-180",
+              )}
+            />
+          </button>
+
+          {calendarOpen &&
+            (loadingCalendar ? (
+              <ScanlineSkeleton className="h-80 rounded-2xl" />
+            ) : (
+              <TaskCalendar
+                viewMonth={viewMonth}
+                onViewMonthChange={handleViewMonthChange}
+                selectedDate={selectedDate}
+                onSelectDate={handleSelectDate}
+                days={calendarDays}
+              />
+            ))}
+        </section>
       </motion.div>
 
       <AddTaskDialog
