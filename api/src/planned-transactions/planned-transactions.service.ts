@@ -13,6 +13,7 @@ import {
   parseDateKey,
   todayDateKey,
 } from '../common/date.utils';
+import { isWalletNegativeError } from '../common/wallet-balance.utils';
 import {
   computeMonthlyDiscretionary,
   findEarliestAutoLinkOccurrence,
@@ -1152,6 +1153,7 @@ export class PlannedTransactionsService {
 
     const today = todayDateKey();
     const earliest = '1970-01-01';
+    const lastSyncByWallet = await this.latestAdjustmentDateByWallet(userId);
 
     for (const rule of rules) {
       if (rule.autoPost === false) {
@@ -1173,8 +1175,62 @@ export class PlannedTransactionsService {
         (dueDate) => !postedDates.has(dueDate),
       );
 
+      // A balance sync (adjustment) already reflects everything up to its
+      // date, so a due date on or before the wallet's latest sync is marked
+      // skipped instead of being back-filled. Otherwise editing a rule's
+      // schedule (or a late first read) would double-count money that the
+      // sync already captured.
+      const syncCutoff = [rule.fromWalletId, rule.toWalletId]
+        .map((walletId) => (walletId ? lastSyncByWallet.get(walletId) : null))
+        .filter((d): d is string => !!d)
+        .sort()
+        .pop();
+
       for (const dueDate of dueDates) {
+        if (syncCutoff && dueDate <= syncCutoff) {
+          await this.skipOccurrenceBeforeSync(rule.id, dueDate);
+          continue;
+        }
         await this.postOccurrence(userId, rule, dueDate);
+      }
+    }
+  }
+
+  /** Latest adjustment (balance sync) date per wallet, as YYYY-MM-DD keys. */
+  private async latestAdjustmentDateByWallet(
+    userId: string,
+  ): Promise<Map<string, string>> {
+    const adjustments = await this.prisma.transaction.findMany({
+      where: { userId, isAdjustment: true },
+      select: { date: true, fromWalletId: true, toWalletId: true },
+    });
+
+    const latest = new Map<string, string>();
+    for (const adjustment of adjustments) {
+      const dateKey = formatDateKeyUtc(adjustment.date);
+      for (const walletId of [adjustment.fromWalletId, adjustment.toWalletId]) {
+        if (!walletId) continue;
+        const current = latest.get(walletId);
+        if (!current || dateKey > current) {
+          latest.set(walletId, dateKey);
+        }
+      }
+    }
+    return latest;
+  }
+
+  private async skipOccurrenceBeforeSync(ruleId: string, dueDate: string) {
+    try {
+      await this.prisma.plannedOccurrence.create({
+        data: {
+          plannedTransactionId: ruleId,
+          dueDate: parseDateKey(dueDate),
+          skippedAt: new Date(),
+        },
+      });
+    } catch (error) {
+      if (!isUniqueConstraintError(error)) {
+        throw error;
       }
     }
   }
@@ -1234,6 +1290,11 @@ export class PlannedTransactionsService {
       });
     } catch (error) {
       if (isUniqueConstraintError(error)) {
+        return;
+      }
+      // Not enough in the wallet: leave the occurrence unposted so a later
+      // read posts it once the wallet is funded, instead of failing the read.
+      if (isWalletNegativeError(error)) {
         return;
       }
 

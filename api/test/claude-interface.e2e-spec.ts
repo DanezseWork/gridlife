@@ -82,6 +82,23 @@ describe('Gridlife Data Model & Claude SQL Interface (e2e)', () => {
     return rows[0].result as T;
   }
 
+  // Wallet balances can't go below zero (database guard), so tests that
+  // spend from a fresh wallet fund it first with an old opening adjustment.
+  async function fundWallet(walletId: string, amount = 100000) {
+    await prisma.transaction.create({
+      data: {
+        userId,
+        type: 'income',
+        amount,
+        category: 'income',
+        isAdjustment: true,
+        date: new Date('2000-01-01T00:00:00.000Z'),
+        note: 'Test opening balance',
+        toWalletId: walletId,
+      },
+    });
+  }
+
   async function resetSingleTestUser(timezone = 'UTC') {
     await prisma.reviewLog.deleteMany();
     await prisma.card.deleteMany();
@@ -314,6 +331,8 @@ describe('Gridlife Data Model & Claude SQL Interface (e2e)', () => {
 
   describe('Flex exclusions, zero-amount expenses, and wallet errors', () => {
     it('excludes planned bills and excludeFromFlex expenses from flex spending', async () => {
+      await fundWallet(cashWalletId);
+      await fundWallet(bankWalletId);
       // 1. Regular flex expense (400) + excludeFromFlex expense (1500) + zero expense (0)
       const spendRes = await callSqlJson(
         `SELECT gridlife.log_spend($1::jsonb, '2026-06-16'::date) AS result`,
@@ -436,6 +455,8 @@ describe('Gridlife Data Model & Claude SQL Interface (e2e)', () => {
 
   describe('Evening checkin, task matching, payday review, and API endpoints', () => {
     it('leaves ambiguous task matches untouched in gridlife.checkin while completing unique matches and habits', async () => {
+      await fundWallet(cashWalletId);
+      await fundWallet(bankWalletId);
       await prisma.habit.createMany({
         data: [
           {

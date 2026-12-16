@@ -357,6 +357,8 @@ SELECT gridlife.session_report(28);
 
 ## Write Functions
 
+> **Wallets can't go negative.** Every write that takes money out of a wallet (`log_spend`, `log_transfer`, `checkin` spending items, edits and deletes) fails with `GRIDLIFE_WALLET_NEGATIVE: Not enough in <wallet>. This would leave it at <amount>.` if the wallet's balance would drop below `0`, and nothing in that call is saved. Log the income or transfer that funds it first, or sync the wallet with an adjustment.
+
 ### `gridlife.log_spend(p_items jsonb, p_date date default null)`
 Logs one or more expenses. Uses `UserSettings.defaultSpendWallet` and category `"other"` (if active) when omitted, validates `category` against active `gridlife."Category"` slugs, and permits amount `0` for covered expenses:
 - Optional `"budget": "<name>"` on any item assigns `Transaction.budgetId` case-insensitively to an active budget (overriding category matching). If `"budget"` does not match an active budget, the name is returned in `"unmatched"` and the expense is still logged without an explicit budget.
