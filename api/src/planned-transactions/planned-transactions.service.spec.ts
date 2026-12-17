@@ -1,4 +1,10 @@
 import { Prisma } from '@prisma/client';
+import {
+  addDaysToDateKey,
+  formatDateKeyUtc,
+  parseDateKey,
+  todayDateKey,
+} from '../common/date.utils';
 import { PrismaService } from '../prisma.service';
 import { PlannedTransactionsService } from './planned-transactions.service';
 
@@ -33,7 +39,10 @@ describe('PlannedTransactionsService', () => {
 
     const prisma = {
       wallet: { findMany: walletFindMany },
-      transaction: { groupBy: txGroupBy },
+      transaction: {
+        groupBy: txGroupBy,
+        findMany: jest.fn().mockResolvedValue([]),
+      },
       plannedTransaction: { findMany: plannedFindMany },
       userSettings: { findUnique: settingsFindUnique },
     } as unknown as PrismaService;
@@ -110,7 +119,10 @@ describe('PlannedTransactionsService', () => {
 
     const prisma = {
       plannedTransaction: { findMany: plannedFindMany },
-      transaction: { create: txCreate },
+      transaction: {
+        create: txCreate,
+        findMany: jest.fn().mockResolvedValue([]),
+      },
       plannedOccurrence: { create: occCreate },
       $transaction: jest.fn(),
     } as unknown as PrismaService;
@@ -120,5 +132,70 @@ describe('PlannedTransactionsService', () => {
 
     expect(txCreate).not.toHaveBeenCalled();
     expect(occCreate).not.toHaveBeenCalled();
+  });
+
+  it('skips auto-post dates on or before the wallet balance sync', async () => {
+    const today = todayDateKey();
+    const syncDate = addDaysToDateKey(today, -3);
+    const plannedFindMany = jest.fn().mockResolvedValue([
+      {
+        id: 'sim-load',
+        userId: 'user-1',
+        type: 'expense',
+        category: 'bills',
+        autoPost: true,
+        amount: new Prisma.Decimal('100.00'),
+        note: 'SIM load',
+        fromWalletId: 'wallet-1',
+        toWalletId: null,
+        kind: 'recurring',
+        scheduledDate: null,
+        frequency: 'weekly',
+        scheduleDays: { weekly: [0, 1, 2, 3, 4, 5, 6] },
+        startDate: parseDateKey(addDaysToDateKey(today, -5)),
+        endDate: null,
+        active: true,
+        occurrences: [],
+      },
+    ]);
+    const txFindMany = jest.fn().mockResolvedValue([
+      {
+        date: parseDateKey(syncDate),
+        fromWalletId: null,
+        toWalletId: 'wallet-1',
+      },
+    ]);
+    const occCreate = jest.fn().mockResolvedValue({});
+    const txCreate = jest.fn().mockResolvedValue({ id: 'tx' });
+    const prisma = {
+      plannedTransaction: { findMany: plannedFindMany },
+      transaction: { findMany: txFindMany },
+      plannedOccurrence: { create: occCreate },
+      $transaction: jest.fn(
+        (fn: (tx: unknown) => Promise<unknown>): Promise<unknown> =>
+          fn({
+            plannedOccurrence: {
+              findUnique: jest.fn().mockResolvedValue(null),
+              create: jest.fn(),
+            },
+            transaction: { create: txCreate },
+          }),
+      ),
+    } as unknown as PrismaService;
+
+    const service = new PlannedTransactionsService(prisma);
+    await service.materializeDue('user-1');
+
+    // today-5 .. today-3 are covered by the sync; today-2 .. today post.
+    const skipped = occCreate.mock.calls.map(
+      ([arg]: [{ data: { dueDate: Date; skippedAt: Date } }]) =>
+        formatDateKeyUtc(arg.data.dueDate),
+    );
+    expect(skipped).toEqual([
+      addDaysToDateKey(today, -5),
+      addDaysToDateKey(today, -4),
+      syncDate,
+    ]);
+    expect(txCreate).toHaveBeenCalledTimes(3);
   });
 });

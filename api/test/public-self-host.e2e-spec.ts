@@ -709,7 +709,27 @@ describe('Public Self-Hostable Release & Contract Migration (e2e & SQL)', () => 
             create: [{ name: 'Checking', currency: 'USD' }],
           },
         },
-        include: { categories: true, areas: true, checkinFields: true },
+        include: {
+          categories: true,
+          areas: true,
+          checkinFields: true,
+          wallets: true,
+        },
+      });
+
+      // Wallet balances can't go below zero (database guard): fund Checking
+      // with an old opening adjustment before the spends below.
+      await prisma.transaction.create({
+        data: {
+          userId: user.id,
+          type: 'income',
+          amount: 100000,
+          category: 'income',
+          isAdjustment: true,
+          date: new Date('2000-01-01T00:00:00.000Z'),
+          note: 'Test opening balance',
+          toWalletId: user.wallets[0].id,
+        },
       });
 
       const loginRes = await request(app.getHttpServer())

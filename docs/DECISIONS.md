@@ -6,6 +6,12 @@ Core constraint across the project: **runs completely on free tiers** (Supabase 
 
 ---
 
+### D21. Wallet balances never go below zero; auto-posts never back-fill past a balance sync (Dec 16, 2026)
+
+- A row trigger on `gridlife."Transaction"` (`gridlife._transaction_wallet_guard` → `_assert_wallet_nonnegative`) re-checks every wallet a new, edited, or deleted row takes money out of, and raises `GRIDLIFE_WALLET_NEGATIVE` (SQLSTATE `23514`) if its computed balance would drop below `0`. Enforcing it in the database covers every write path at once: REST, planned auto-posts, and the `gridlife.*` assistant SQL functions. The API maps the error to a `400` with a readable message (`WalletBalanceExceptionFilter`). Adjustments are not exempt: a balance sync to a real negative amount is not something an e-wallet, cash, or savings account can have. Credit/debt wallets are out of scope until someone needs them (they would get a per-wallet opt-out).
+- `materializeDue` no longer back-fills `autoPost = true` occurrences dated on or before the latest `isAdjustment` transaction in the rule's wallet(s). A balance sync already reflects everything up to its date, so posting an older occurrence (for example after a rule's weekday is edited) double-counts money. Those dates get a `PlannedOccurrence` row with `skippedAt` set instead.
+- An auto-post that the wallet can't cover is left unposted (the read does not fail) and posts on a later read once the wallet is funded.
+
 ### D20. Mobile UI uses lists + bottom sheets; charts one tap away (Dec 14, 2026)
 
 Streamlines every tab for a `390px` phone viewport without removing features or changing API/database contracts:

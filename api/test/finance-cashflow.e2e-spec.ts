@@ -9,6 +9,7 @@ import { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
 import {
   addDaysToDateKey,
+  formatDateKeyUtc,
   parseDateKey,
   todayDateKey,
 } from '../src/common/date.utils';
@@ -40,6 +41,23 @@ describe('Income Sources, Expected Income, Editable Transactions & Cash-Flow (e2
   ): Promise<T> {
     const rows = await prisma.$queryRawUnsafe<SqlResultRow[]>(sql, ...params);
     return rows[0].result as T;
+  }
+
+  // Wallet balances can't go below zero (database guard), so tests that
+  // spend from a fresh wallet fund it first with an old opening adjustment.
+  async function fundWallet(walletId: string, amount = 100000) {
+    await prisma.transaction.create({
+      data: {
+        userId,
+        type: 'income',
+        amount,
+        category: 'income',
+        isAdjustment: true,
+        date: new Date('2000-01-01T00:00:00.000Z'),
+        note: 'Test opening balance',
+        toWalletId: walletId,
+      },
+    });
   }
 
   async function resetFixture() {
@@ -395,6 +413,8 @@ describe('Income Sources, Expected Income, Editable Transactions & Cash-Flow (e2
         occurrenceStatus: 'expected',
       });
 
+      await fundWallet(checkingWalletId);
+
       // Verify autoPost=true bill deletion keeps PlannedOccurrence with transactionId=null so it is NOT re-posted
       const billDow = parseDateKey(twoDaysAgo).getUTCDay();
       const billRuleRes = await request(app.getHttpServer())
@@ -433,7 +453,12 @@ describe('Income Sources, Expected Income, Editable Transactions & Cash-Flow (e2
             .expect(200)
         ).body as { data: unknown[] }
       ).data;
-      expect(txAfterBillDelete).toHaveLength(0);
+      // Only the test opening balance remains; Rent was not re-posted.
+      expect(
+        (txAfterBillDelete as Array<{ note: string | null }>).filter(
+          (t) => t.note === 'Rent',
+        ),
+      ).toHaveLength(0);
 
       const keptOccurrence = await prisma.plannedOccurrence.findFirstOrThrow({
         where: { plannedTransactionId: billRuleId },
@@ -966,6 +991,183 @@ describe('Income Sources, Expected Income, Editable Transactions & Cash-Flow (e2
           'plans',
         ]),
       );
+    });
+  });
+
+  describe('5. Wallet balances never go below zero', () => {
+    it('rejects REST and SQL spends, transfers and income deletes that would overdraw a wallet, and leaves an unfunded auto-post unposted', async () => {
+      const today = todayDateKey();
+      const yesterday = addDaysToDateKey(today, -1);
+      await fundWallet(checkingWalletId, 100);
+
+      const incomeRes = await request(app.getHttpServer())
+        .post('/transactions')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          type: 'income',
+          amount: 50,
+          date: today,
+          toWalletId: checkingWalletId,
+        })
+        .expect(201);
+      const incomeId = (incomeRes.body as { data: { id: string } }).data.id;
+
+      // 150 available: a 200 spend is refused with a readable 400.
+      const overRes = await request(app.getHttpServer())
+        .post('/transactions')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          type: 'expense',
+          amount: 200,
+          date: today,
+          category: 'food',
+          fromWalletId: checkingWalletId,
+        })
+        .expect(400);
+      expect((overRes.body as { message: string }).message).toBe(
+        'Not enough in Checking. This would leave it at -50.00.',
+      );
+
+      // Spending exactly to zero is fine.
+      await request(app.getHttpServer())
+        .post('/transactions')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          type: 'expense',
+          amount: 150,
+          date: today,
+          category: 'food',
+          fromWalletId: checkingWalletId,
+        })
+        .expect(201);
+
+      // Transfers out of an empty wallet are refused too.
+      await request(app.getHttpServer())
+        .post('/transactions')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          type: 'transfer',
+          amount: 1,
+          date: today,
+          fromWalletId: checkingWalletId,
+          toWalletId: savingsWalletId,
+        })
+        .expect(400);
+
+      // Deleting income that was already spent would overdraw the wallet.
+      await request(app.getHttpServer())
+        .delete(`/transactions/${incomeId}`)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(400);
+
+      // The assistant SQL path hits the same guard.
+      await expect(
+        prisma.$queryRawUnsafe(
+          `SELECT gridlife.log_spend($1::jsonb, $2::date) AS result`,
+          JSON.stringify([{ amount: 5, category: 'food', wallet: 'checking' }]),
+          today,
+        ),
+      ).rejects.toThrow(/GRIDLIFE_WALLET_NEGATIVE/);
+
+      // An auto-post bill the wallet can't cover stays unposted and does not
+      // break reads; it posts on a later read once the wallet is funded.
+      const billDow = parseDateKey(yesterday).getUTCDay();
+      await request(app.getHttpServer())
+        .post('/planned-transactions')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          type: 'expense',
+          autoPost: true,
+          amount: 30,
+          note: 'Phone load',
+          fromWalletId: checkingWalletId,
+          kind: 'recurring',
+          frequency: 'weekly',
+          weeklyDays: [billDow],
+          startDate: yesterday,
+        })
+        .expect(201);
+      await request(app.getHttpServer())
+        .get('/transactions')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+      expect(
+        await prisma.transaction.count({ where: { note: 'Phone load' } }),
+      ).toBe(0);
+
+      await request(app.getHttpServer())
+        .post('/transactions')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          type: 'income',
+          amount: 30,
+          date: today,
+          toWalletId: checkingWalletId,
+        })
+        .expect(201);
+      await request(app.getHttpServer())
+        .get('/transactions')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+      expect(
+        await prisma.transaction.count({ where: { note: 'Phone load' } }),
+      ).toBe(1);
+    });
+
+    it('does not back-fill auto-post dates on or before the wallet balance sync', async () => {
+      const today = todayDateKey();
+      const fourDaysAgo = addDaysToDateKey(today, -4);
+      const twoDaysAgo = addDaysToDateKey(today, -2);
+
+      // Balance sync two days ago (adjustment), e.g. after checking the app.
+      await prisma.transaction.create({
+        data: {
+          userId,
+          type: 'income',
+          amount: 500,
+          category: 'income',
+          isAdjustment: true,
+          date: parseDateKey(twoDaysAgo),
+          note: 'Balance sync',
+          toWalletId: checkingWalletId,
+        },
+      });
+
+      // A daily bill starting four days ago: only dates after the sync post.
+      await request(app.getHttpServer())
+        .post('/planned-transactions')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          type: 'expense',
+          autoPost: true,
+          amount: 10,
+          note: 'SIM load',
+          fromWalletId: checkingWalletId,
+          kind: 'recurring',
+          frequency: 'weekly',
+          weeklyDays: [0, 1, 2, 3, 4, 5, 6],
+          startDate: fourDaysAgo,
+        })
+        .expect(201);
+
+      const posted = await prisma.transaction.findMany({
+        where: { userId, note: 'SIM load' },
+        orderBy: { date: 'asc' },
+      });
+      expect(posted.map((t) => formatDateKeyUtc(t.date))).toEqual([
+        addDaysToDateKey(today, -1),
+        today,
+      ]);
+
+      const skipped = await prisma.plannedOccurrence.findMany({
+        where: { skippedAt: { not: null }, transactionId: null },
+        orderBy: { dueDate: 'asc' },
+      });
+      expect(skipped.map((o) => formatDateKeyUtc(o.dueDate))).toEqual([
+        fourDaysAgo,
+        addDaysToDateKey(today, -3),
+        twoDaysAgo,
+      ]);
     });
   });
 });

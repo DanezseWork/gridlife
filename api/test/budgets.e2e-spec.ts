@@ -36,6 +36,23 @@ describe('Budgets Data, REST API & SQL Assistant Interface (e2e)', () => {
     return rows[0].result as T;
   }
 
+  // Wallet balances can't go below zero (database guard), so tests that
+  // spend from a fresh wallet fund it first with an old opening adjustment.
+  async function fundWallet(walletId: string, amount = 100000) {
+    await prisma.transaction.create({
+      data: {
+        userId,
+        type: 'income',
+        amount,
+        category: 'income',
+        isAdjustment: true,
+        date: new Date('2000-01-01T00:00:00.000Z'),
+        note: 'Test opening balance',
+        toWalletId: walletId,
+      },
+    });
+  }
+
   async function resetFixture() {
     await prisma.reviewLog.deleteMany();
     await prisma.card.deleteMany();
@@ -152,6 +169,7 @@ describe('Budgets Data, REST API & SQL Assistant Interface (e2e)', () => {
 
   describe('1. Budgets CRUD, expense matching, budgetImpact warnings, cursor pagination, and archive/restore', () => {
     it('supports CRUD, category vs explicit budgetId matching, warning/over budgetImpact, cursor pagination, and soft-archive/restore', async () => {
+      await fundWallet(checkingWalletId);
       const today = todayDateKeyUtc();
       const startOnce = addDaysToDateKey(today, -3);
       const endOnce = addDaysToDateKey(today, 4);
@@ -539,6 +557,7 @@ describe('Budgets Data, REST API & SQL Assistant Interface (e2e)', () => {
 
   describe('2. SQL Interface: claude_budgets, claude_config, log_spend, and checkin budget support', () => {
     it('evaluates claude_budgets sorted by pct desc, supports case-insensitive budget & unmatched in log_spend/checkin, and omits budgets key when none hit', async () => {
+      await fundWallet(checkingWalletId);
       const today = todayDateKeyUtc();
 
       await request(app.getHttpServer())
